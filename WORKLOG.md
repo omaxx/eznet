@@ -241,3 +241,44 @@ Tests: `tests/test_jnpr_files.py`, 16 tests, with a fixed temp token.
 ## Tests
 
 - `FakeScp` moved from `tests/test_ssh_transfer.py` to `tests/fakes.py`, and the `fake_scp` fixture to `tests/conftest.py`, so the SSH and jnpr tests share them.
+
+# Add `device.jnpr.info`
+
+Package: `src/eznet/device/jnpr/info/`. Tests: `tests/test_jnpr_info.py`, 10 tests.
+
+## `InfoError` and `Info` (`info/__init__.py`)
+
+- **Added:** `class InfoError(CommandError)`, raised when the device returns no expected data for an `Info` class. As a subclass of `CommandError`, it is caught together with all other device-reported errors.
+- **Added:** `@dataclass class Info(ABC)` with abstract class methods `from_xml(xml) -> Self` and `fetch(device) -> Self`, and `raise_error(xml) -> NoReturn`.
+  - `raise_error` raises `InfoError(<stripped text of <output>>)`, or `InfoError("<ClassName>: unexpected reply")` when `<output>` is missing, empty or whitespace only.
+
+**Bugs found in old code**
+- `metaclass=ABCMeta` without abstract methods has no effect.
+- `raise InfoError()` has no message.
+- An empty or whitespace-only `<output>` raises `InfoError("")`.
+
+**Changed**
+- `ABC` with abstract `from_xml` and `fetch`: an `Info` subclass without them can't be instantiated.
+- The error message names the class: `SysInfo: unexpected reply`.
+- `<output>` is read with `findtext(...)` and `strip()`; an empty message falls back to "unexpected reply".
+
+## `SysInfo` (`info/system.py`)
+
+- **Added:** `@dataclass class SysInfo(Info)` with `hostname`, `sw_family`, `sw_version`, `hw_model`, `hw_sn` (all `str | None`).
+  - `from_xml` reads `host-name`, `os-name`, `os-version`, `hardware-model`, `serial-number`: stripped text, `""` for an empty element, `None` for a missing one.
+  - `await SysInfo.fetch(device)` runs `device.run(lxml_cmd("show system information"))` and parses `<system-information>`, or calls `raise_error`.
+
+**Bugs found in old code**
+- `from_xml` returns `SysInfo(...)` instead of `cls(...)`, so subclasses get a `SysInfo` back.
+- Old API: `device.junos.run_lxml_cmd(...)`, `eznet.Device`.
+- Uses a `text(element, path)` helper that wasn't part of the ported code.
+
+**Changed**
+- `from_xml` returns `cls(...)` and is typed `-> Self`.
+- `Optional[str]` -> `str | None`.
+- `device.run(lxml_cmd(...))`, `eznet.device.Device`.
+- No `text()` helper: each field reads `v.strip() if (v := xml.findtext(...)) is not None else None`.
+- `SysInfo` is imported from `eznet.device.jnpr.info.system`; it isn't re-exported from `jnpr.info`, because that would make `info/__init__.py` and `system.py` import each other.
+
+**Not changed (in `PLAN.md`)**
+- Which commands report errors in `<output>`, and whether multi-RE or virtual-chassis systems wrap `<system-information>`, need checking on real devices.
