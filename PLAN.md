@@ -1,0 +1,64 @@
+Postponed things: features to add, open decisions, known issues and housekeeping.
+
+# Project
+
+- [ ] `README.md` is empty, and `description` in `pyproject.toml` is still the template text.
+- [ ] **CLI entry point.** `pyproject.toml` declares `eznet = "eznet:main"`, but `eznet/__init__.py` has no `main`, so the `eznet` command fails. Add `main()` or remove `[project.scripts]`.
+- [ ] **CI (GitHub Actions):** run `ruff check`, `ruff format --check`, `mypy` and `pytest` on push. Add a job that tests against the newest dependency versions (`uv lock --upgrade`) to catch breakage early.
+- [ ] Add `license = "MIT"` to `pyproject.toml` to match `LICENSE`.
+- [ ] **`requires-python = ">=3.13"`.** Lowering it to 3.11 or 3.12 would let the library run on more lab and CI machines.
+- [ ] **More custom exceptions**, only if needed. Errors reported by the device itself raise `jnpr.CommandError`. Local and connection errors raise built-ins: `PermissionError` and `ConnectionError` from `connect`, `RuntimeError` from `run`, `download` and `upload`, and `KeyError` for an unknown interface.
+  - If added, local and connection exceptions should subclass the built-ins (e.g. `class ExecutionError(RuntimeError)`) so existing `except` clauses keep working.
+
+# Device
+
+- [ ] **Duplicate `Device` class names:** `device.Device`, `device.info.Device` and `device.vars.Device` (to review). Possible names: `DeviceInfo`, `DeviceVars`. Also, `info/__init__.py` and `vars/__init__.py` export nothing.
+- [ ] **Passwords in `repr`:** the dataclass `repr` of `Device` includes `user_pass` and `root_pass`, so they show up in logs and test output. Fix: `field(repr=False)`.
+- [ ] **`ips` is computed once,** in `__post_init__`. Changing `device.ip` later doesn't update `ips`.
+- [ ] **`__post_init__` cleanup:**
+  - `raise ValueError()` has no message; `TypeError` with a message fits a wrong argument type better.
+  - The dict comprehensions can be `dict(enumerate(...))` and `dict(...)`.
+  - `ips` could be `field(init=False, repr=False, compare=False)`.
+
+## SSH
+
+### Features
+
+- [ ] **Semaphores** limiting concurrent work per device: `execute_semaphore` for `run`, and `download_semaphore` / `upload_semaphore` for scp, as in the old code.
+  - Check "not connected" inside the semaphore, after waiting for it, so a connection dropped while waiting is detected.
+- [ ] **Connect timeout.** A device that doesn't answer makes `connect()` hang until the TCP timeout, and `disconnect()` waits on the same lock for that long.
+- [ ] **Transfer timeout:** optional `timeout=` for `download` and `upload`. A stalled scp currently hangs forever.
+- [ ] **Transfer options:** expose `preserve` and `recurse`, both hard-coded to `True` today.
+- [ ] **Progress for silent long commands.** RUNNING logs are only checked when output arrives, so a long command that prints nothing logs nothing. This would need a timer task.
+
+### Open decisions
+
+- [ ] **Host key checking.** asyncssh's default (`~/.ssh/known_hosts`) is used, which refuses connections when lab devices are rebuilt and their keys change. An option is a per-device setting to turn checking off (`known_hosts=None`), with checking on by default.
+  - Connections use the resolved IP, so `known_hosts` entries saved under a hostname don't match. Passing the original name as `host_key_alias` would fix that.
+- [ ] **Decoding errors:** `CmdExec.stdout` / `.stderr` use `errors="ignore"`, which silently drops bytes. `errors="replace"` shows them as `�`, which makes garbled device output easier to spot. With `DEFAULT_ENCODING = "ascii"`, every non-ASCII character is affected.
+- [ ] **XML parsing library:** `xml_cmd` uses `xml.etree.ElementTree` (ruff `S314` suppressed: device output is trusted, bundled expat protects against entity expansion) and `lxml_cmd` uses `lxml` with `resolve_entities=False` (ruff `S320` suppressed). Decide whether both are needed, or keep only one.
+- [ ] **Console in `_Session`:** it currently uses rich directly. The old code used `stdout_received_callback` / `stderr_received_callback`, which keep the session independent of rich.
+- [ ] **Empty exception messages** produce a trailing colon, e.g. `CancelledError: `. Option: leave out `: <message>` when the message is empty.
+- [ ] **`CONNECTING` log label:** for an int interface, the first `CONNECTING` line shows `ssh(0)` because the IP isn't resolved yet; later lines show the IP. Option: resolve before setting `CONNECTING`, but then a failed lookup happens outside the `try`.
+
+### Known issues
+
+- [ ] **`device.ssh` is created once,** on first access, with one `Connection` per interface in `ips` at that moment. Interfaces added later get no connection.
+- [ ] **The `async with device.ssh(iface)` exit always disconnects,** even if the interface was already connected before the block. With nested blocks on the same interface, the inner block closes the connection the outer block is still using. Fix: count how many blocks use each `Connection`.
+- [ ] **`connect()` exception list** includes `asyncio.exceptions.TimeoutError`, which is the same class as `TimeoutError` since Python 3.11.
+
+## Junos
+
+- [ ] **Tests on real Juniper equipment.** All current tests use fakes; the Junos-specific behaviour is assumed, not verified.
+  - Capture real output of failed commands (syntax error, unknown command, missing argument) and use it in `tests/test_jnpr_run.py` instead of the made-up sample.
+  - Verify that the error is always on the 2nd line of stdout, and whether it comes with `\r\n` line endings.
+  - Check the exit code of failed commands; parsing stdout assumes Junos returns 0 even on errors.
+  - Run `connect` / `run` / `download` / `upload` end to end against a real device.
+  - Keep these tests separate from unit tests: a pytest marker (e.g. `@pytest.mark.device`), skipped unless device address and credentials are given via environment variables, so CI without lab access still passes.
+- [ ] **`shell_cmd` as root: root password.** `root_pass` is required but not sent (`stdin=root_pass` is commented out in old code), and a `Password:` prefix is stripped from stdout. Verify how `start shell user root` authenticates on real devices, and send the password if needed.
+- [ ] **`shell_cmd` / `pfe_cmd` / `re_cmd` / `host_cmd` quoting.** `cmd` is inserted into `"..."`, and for `rsh` and `re_cmd(cli=True)` also into `'...'`. Commands containing `"` (or `'` in those cases) break the CLI command. Check how Junos CLI escapes quotes, then escape or reject such commands.
+- [ ] **`shell_cmd` error detection.** Any non-empty stderr raises `CommandError`, but some shell commands write warnings to stderr and still succeed. The exit code of the shell command is ignored; check whether `start shell command` passes it through.
+- [ ] **`pfe_cmd` error detection.** An error is detected by the substring `error` anywhere in the 2nd line: case-sensitive (`Error:` is missed) and prone to false positives (`GOT: no errors`). Capture real `request pfe execute` output (success, unknown command, offline FPC) and tighten the check.
+- [ ] **`re_cmd` behaviour.** Verify the `request routing-engine execute` syntax for `re0`/`re1` and `routing-engine <local|other|master|backup|both>`, the output format with `both` (two REs answering), and whether errors can appear on stderr (not checked, unlike `shell_cmd`).
+- [ ] **`xml_cmd` / `lxml_cmd` namespaces.** `junos:` and ` xmlns=` are removed by text replacement over the whole output, which also changes element text (`uplink junos: core` -> `uplink  core`). Alternative: parse with namespaces and strip `{namespace}` from tags and attribute names; check first that real output never uses undeclared prefixes.
+- [ ] **`xml_cmd` / `lxml_cmd` / `json_cmd` errors inside output.** Command errors are probably returned as `<xnm:error>` / `<rpc-error>` elements in XML (and the matching keys in JSON), not as an `error:` line, so they are returned as a normal result. Capture real output and raise `CommandError` for them.

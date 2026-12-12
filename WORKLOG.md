@@ -1,0 +1,169 @@
+# Add junos commands to device.junos.run
+
+Module: `src/eznet/device/jnpr/run.py`. Exported from `eznet.device.jnpr`: `CommandError`, `cli_cmd`, `shell_cmd`, `pfe_cmd`, `re_cmd`, `host_cmd`, `xml_cmd`, `lxml_cmd`, `json_cmd`.
+
+Tests: `tests/test_jnpr_run.py`, 56 tests. All Junos output samples in the tests are made up; checking them against real devices is tracked in `PLAN.md` → `## Junos`.
+
+## `CommandError`
+
+- **Added:** `class CommandError(Exception)`, for errors reported by the device itself.
+  - It is deliberately a custom exception and not a subclass of `RuntimeError`, so device errors stay separate from local and connection errors. Those still raise built-ins: `RuntimeError` from `run`, `ConnectionError` / `PermissionError` from `connect`.
+
+## `_check_output_for_errors(device, cmd, output, label="cli_cmd")`
+
+Checks whether line 2 of stdout has the form `error: <message>`. If so, it logs a WARNING (`<device>: <label> `<cmd>`: ERROR: <message>`) and raises `CommandError(<message>)`.
+
+**Bugs found in old code**
+- `split("\n")` leaves a `\r` at the end of the message when the device sends `\r\n` line endings.
+- `if device is not None and cmd is not None` is always true, since neither parameter can be `None` according to its type.
+- `try/except IndexError` covers more than intended. It is there for output with fewer than 2 lines, but it also hides the case where line 2 is exactly `error` with no `: `.
+- `device.logger` doesn't exist; `Device` has no logger.
+
+**Changed**
+- `splitlines()` instead of `split("\n")`.
+- A length check and `partition(": ")` instead of `try/except IndexError`. The behaviour is the same: `error` without `: ` is still not an error.
+- The always-true `None` check is removed.
+- A module logger (`eznet.device.jnpr.run`) replaces `device.logger`.
+- New `label` parameter, so each command function logs under its own name. Previously every error was logged as `cli_cmd`.
+
+## `cli_cmd(device, cmd, timeout=None) -> str`
+
+Runs `cmd`, checks for a CLI error, and returns stdout.
+
+**Changed**
+- `timeout: float | None = None` instead of `timeout: int = DEFAULT_CMD_TIMEOUT`. A default in the signature is fixed when the module is imported, so later changes to `settings.DEFAULT_CMD_TIMEOUT` were ignored. With `None`, `ssh.run` reads the current setting.
+- The log label is `cli_cmd` instead of `run_cli`, to match the function name.
+
+## `shell_cmd(device, cmd, timeout=None, as_root=False, re=None) -> str`
+
+- As a normal user: `start shell command "<cmd>"`.
+- As root: `start shell user root command "<cmd>"`, or with `re`, `start shell user root command "rsh -Ji <re> '<cmd>'"`.
+
+**Bugs found in old code**
+- `root_pass` is required but never sent: the `stdin=root_pass` lines are commented out.
+- `stdout[9:]` always cuts 9 characters, assuming a `Password:` prompt. If the prompt is missing or worded differently, real output is lost.
+- A missing `root_pass` raises `CommandError()`, with no message, although it's a local configuration problem, not a device error.
+- `result.stderr is not None` is always true: `stderr` is always a `str`.
+- The stderr warning was logged as `run_shell_cmd` and didn't include the command.
+
+**Changed**
+- `removeprefix("Password:")` instead of `stdout[9:]`.
+- A missing `root_pass` raises `ValueError("<device>: shell_cmd: root_pass is not set")`, before anything is sent.
+- The stderr check is simplified to `if stderr := result.stderr.strip()`. Whitespace-only stderr is not an error.
+- The stderr warning: `<device>: shell_cmd `<cmd>`: ERROR: <stderr>`.
+- `timeout=None`, and `label="shell_cmd"` for the CLI error check.
+
+**Not changed (in `PLAN.md`)**
+- The root password is still not sent; how `start shell user root` logs in needs checking on a real device.
+- Quoting: a `cmd` containing `"`, or `'` with `re`, breaks the CLI command.
+- Any non-empty stderr counts as an error, and the shell command's exit code is ignored.
+
+## `pfe_cmd(device, cmd, fpc=0, timeout=None) -> str`
+
+Runs `request pfe execute target fpc<fpc> command "<cmd>" timeout 0` and returns the output after the first two lines (the `SENT:` line and the status line).
+
+**Bugs found in old code**
+- `except ValueError: raise CommandError()`: output with fewer than 3 lines raises a `CommandError` with no message and no link to the cause.
+- `"error" in error` is a case-sensitive substring check: `GOT: no errors` counts as an error, and `Error:` does not.
+- `split("\n", 2)` leaves a `\r` at the end of the status line.
+- The first line is assigned to `command`, which is never used.
+
+**Changed**
+- A length check: fewer than 3 lines logs a WARNING and raises `CommandError("unexpected output: '<stdout>'")`.
+- `\r` is stripped from the status line.
+- The unused first line is assigned to `_`.
+- The log label is `pfe_cmd` instead of `run_pfe_cmd`, and includes the command.
+- `timeout=None`, and `label="pfe_cmd"` for the CLI error check.
+
+**Not changed (in `PLAN.md`)**
+- The substring check for `error` is kept until real PFE output can be checked.
+- Quoting of `cmd`.
+
+## `re_cmd(device, cmd, re, cli=False, timeout=None) -> str`
+
+Runs `request routing-engine execute <target> command "<cmd>"`.
+- `<target>` is `re0`/`re1` as given, or `routing-engine <re>` for `local`, `other`, `master`, `backup` or `both`.
+- With `cli=True`, `cmd` is wrapped as `cli -c '<cmd>'`.
+
+**Bugs found in old code**
+- An invalid `re` raises a bare `TypeError()`. The value has the right type (`str`) but isn't allowed, and the `Literal` type only helps callers that use a type checker.
+- With `cli=True`, `cmd` is overwritten with the `cli -c '...'` wrapper, so log lines show the wrapper instead of the original command.
+
+**Changed**
+- An invalid `re` raises `ValueError("<device>: re_cmd: invalid re '<re>'")`, before anything is sent.
+- The wrapped command is built in a separate variable; logs show the original `cmd`.
+- `timeout=None`, and `label="re_cmd"`.
+- The `cmd_re: str` annotation from the old code is kept. Without it, mypy narrows the variable to `Literal["re0", "re1"]` and rejects the `routing-engine ...` value.
+
+**Not changed (in `PLAN.md`)**
+- Quoting: `"cli -c '<cmd>'"` nests three levels deep.
+- stderr is not checked, unlike in `shell_cmd`.
+- The `request routing-engine execute` syntax and the output format with `both` need checking on a real device.
+
+## `host_cmd(device, cmd, timeout=None) -> str`
+
+Runs `request app-engine host-cmd "<cmd>"`, checks for a CLI error, and returns stdout.
+
+**Bugs found in old code**
+- The return type is `str | None`, but the function always returns a `str`.
+
+**Changed**
+- The return type is `str`.
+- `timeout=None`, and `label="host_cmd"`.
+
+## `xml_cmd(device, cmd, timeout=None) -> ElementTree.Element`
+
+Runs `<cmd> | display xml`, checks for a CLI error, removes ` xmlns=` and `junos:` by text replacement, and parses with `xml.etree.ElementTree`.
+
+**Bugs found in old code**
+- The text replacement applies to the whole output, element text included: `<description>uplink junos: core</description>` becomes `uplink  core`.
+- Errors the command itself reports are probably returned inside the XML (`<xnm:error>`, `<rpc-error>`), not as an `error:` line, so they come back as a normal result.
+- `ParseError` is turned into `CommandError("xml parse error")` without the parse error's details and without `from exc`.
+- The log label is `run_xml_cmd`, without the command.
+
+**Changed**
+- `CommandError(f"xml parse error: {exc}") from exc`; the details are included in the WARNING log line.
+- The log label is `xml_cmd` and includes the command.
+- `# noqa: S314` on `ElementTree.fromstring`, with a comment: the data is trusted device output, and Python's bundled expat protects against entity-expansion attacks.
+- `timeout=None`, and `label="xml_cmd"`.
+
+**Not changed (in `PLAN.md`)**
+- The namespace text replacement is kept; a test pins down its effect on element text.
+- Errors reported inside the XML.
+
+## `lxml_cmd(device, cmd, timeout=None) -> etree._Element`
+
+The same as `xml_cmd`, but parsed with lxml.
+
+- **Added:** `lxml` 6.2.1 as a runtime dependency, and `lxml-stubs` as a dev dependency, because lxml has no type hints of its own and `mypy --strict` needs them.
+
+**Bugs found in old code**
+- It is the method version (`self.ssh.execute`, `self.check_output_for_errors`), named `run_lxml_cmd`.
+- lxml's default parser expands entities defined inside the document.
+- lxml rejects a `str` that starts with an `<?xml ... encoding=...?>` declaration.
+- `XMLSyntaxError` is turned into `CommandError("xml parse error")` without details and without `from exc`.
+
+**Changed**
+- Ported as a function, `lxml_cmd(device, cmd, timeout=None)`, named to match `xml_cmd`.
+- `etree.XMLParser(resolve_entities=False)`, plus `# noqa: S320` with a comment.
+- The output is passed to lxml as bytes, so a leading XML declaration works.
+- `CommandError(f"xml parse error: {exc}") from exc`, with a WARNING log line.
+- The return type is `etree._Element`, lxml's element class (`etree.Element` is a factory function, not a type).
+
+## `json_cmd(device, cmd, timeout=None) -> dict[str, Any]`
+
+Runs `<cmd> | display json`, checks for a CLI error, and parses with `json.loads`.
+
+**Bugs found in old code**
+- `json.JSONDecodeError` from invalid output is not caught, so it reaches the caller as a raw error with no log line.
+- Valid JSON that isn't an object is reported as "json parse error", which is misleading.
+- The return type is `dict[Any, Any]`, although JSON keys are always strings.
+
+**Changed**
+- Invalid JSON logs a WARNING and raises `CommandError(f"json parse error: {exc}") from exc`.
+- A value that isn't an object raises `CommandError("unexpected json type: <type>")`, e.g. `list`.
+- The return type is `dict[str, Any]`.
+- `timeout=None`, and `label="json_cmd"`.
+
+**Not changed (in `PLAN.md`)**
+- Errors reported inside the JSON.

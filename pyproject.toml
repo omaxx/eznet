@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "asyncssh>=2.24.2",
+    "lxml>=6.2.1",
     "rich>=15.0.0",
 ]
 
@@ -21,6 +22,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "lxml-stubs>=0.5.1",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
