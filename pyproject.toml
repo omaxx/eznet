@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "asyncssh>=2.24.2",
+    "rich>=15.0.0",
 ]
 
 [project.scripts]
