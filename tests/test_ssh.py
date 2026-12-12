@@ -2,138 +2,15 @@ import asyncio
 import io
 import logging
 import socket
-from collections.abc import Callable
-from dataclasses import dataclass, field
 from typing import Any
 
 import asyncssh
 import pytest
+from fakes import FakeConnect, FakeReply
 from rich.console import Console
 
 from eznet.device import Device
 from eznet.device.drivers.ssh import CmdExec, State
-
-
-@dataclass
-class FakeReply:
-    stdout: bytes = b""
-    stderr: bytes = b""
-    exit_code: int | None = 0
-    hang: bool = False
-    error: Exception | None = None
-
-
-@dataclass
-class FakeChannel:
-    session: asyncssh.SSHClientSession[bytes]
-    reply: FakeReply
-    stdin: bytearray = field(default_factory=bytearray)
-    eof: bool = False
-    closed: bool = False
-
-    def write(self, data: bytes) -> None:
-        self.stdin.extend(data)
-
-    def write_eof(self) -> None:
-        self.eof = True
-
-    def close(self) -> None:
-        self.closed = True
-
-    async def wait_closed(self) -> None:
-        if self.reply.hang:
-            await asyncio.Event().wait()
-        # deliver output in two chunks to check that it is accumulated
-        for data, datatype in ((self.reply.stdout, None), (self.reply.stderr, asyncssh.EXTENDED_DATA_STDERR)):
-            half = len(data) // 2
-            for chunk in (data[:half], data[half:]):
-                if chunk:
-                    self.session.data_received(chunk, datatype)
-        if self.reply.exit_code is not None:
-            self.session.exit_status_received(self.reply.exit_code)
-        self.closed = True
-
-
-@dataclass
-class FakeConnection:
-    host: str
-    outputs: dict[str, FakeReply]
-    client: asyncssh.SSHClient
-    commands: list[str] = field(default_factory=list)
-    channels: list[FakeChannel] = field(default_factory=list)
-    closed: bool = False
-
-    async def create_session(
-        self, session_factory: Callable[[], asyncssh.SSHClientSession[bytes]], cmd: str, encoding: str | None
-    ) -> tuple[FakeChannel, asyncssh.SSHClientSession[bytes]]:
-        assert encoding is None
-        self.commands.append(cmd)
-        reply = self.outputs.get(cmd, FakeReply())
-        if reply.error is not None:
-            raise reply.error
-        session = session_factory()
-        self.channels.append(FakeChannel(session, reply))
-        return self.channels[-1], session
-
-    def close(self) -> None:
-        self.closed = True
-        self.client.connection_lost(None)
-
-    def lose(self, exc: Exception | None) -> None:
-        """Simulate connection closed by remote side."""
-        self.closed = True
-        self.client.connection_lost(exc)
-
-    async def wait_closed(self) -> None:
-        pass
-
-
-@dataclass
-class FakeConnect:
-    outputs: dict[str, FakeReply] = field(default_factory=dict)
-    calls: list[dict[str, Any]] = field(default_factory=list)
-    conns: dict[str, FakeConnection] = field(default_factory=dict)
-    exc: Exception | None = None
-
-    async def __call__(
-        self, host: str, client_factory: Callable[[], asyncssh.SSHClient], **kwargs: Any
-    ) -> FakeConnection:
-        self.calls.append({"host": host, **kwargs})
-        await asyncio.sleep(0)  # let other tasks run, like a real connect does
-        if self.exc is not None:
-            raise self.exc
-        self.conns[host] = FakeConnection(host, self.outputs, client_factory())
-        return self.conns[host]
-
-
-DNS = {"r1": "192.0.2.1", "r1-mgmt": "2001:db8::1"}
-
-
-@pytest.fixture(autouse=True)
-def fake_dns(monkeypatch: pytest.MonkeyPatch) -> None:
-    def getaddrinfo(host: str, port: Any, *args: Any, **kwargs: Any) -> list[tuple[Any, ...]]:
-        if host not in DNS:
-            raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
-        return [(socket.AF_UNSPEC, socket.SOCK_STREAM, 0, "", (DNS[host], 0))]
-
-    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
-
-
-@pytest.fixture
-def fake_connect(monkeypatch: pytest.MonkeyPatch) -> FakeConnect:
-    fake = FakeConnect()
-    monkeypatch.setattr(asyncssh, "connect", fake)
-    return fake
-
-
-@pytest.fixture
-def device() -> Device:
-    return Device(
-        "r1",
-        ip={0: "10.0.0.1", "eth0": "10.0.0.2", "lo0": "10.0.0.3"},
-        user_name="admin",
-        user_pass="secret",
-    )
 
 
 async def test_connect_uses_device_params(device: Device, fake_connect: FakeConnect) -> None:
@@ -731,7 +608,9 @@ async def test_executions_while_running(device: Device, fake_connect: FakeConnec
     await device.ssh.connect("eth0")
     tasks = [asyncio.create_task(device.ssh.run("hang")), asyncio.create_task(device.ssh.run("hang", "eth0"))]
     await asyncio.sleep(0.01)
-    assert [e.cmd for e in device.ssh.executions] == ["hang", "hang"]
+    running = device.ssh.executions
+    assert all(isinstance(e, CmdExec) for e in running)
+    assert [e.cmd for e in running if isinstance(e, CmdExec)] == ["hang", "hang"]
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
