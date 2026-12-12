@@ -5,7 +5,7 @@ from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .command import Command
+    from .action import Action
     from .device import Device
 
 
@@ -32,12 +32,12 @@ class DeviceGroup:
     def __call__(self, *, site: str) -> DeviceGroup:
         return DeviceGroup(device for device in self if device.site == site)
 
-    async def run[R](self, cmd: Command[R]) -> dict[str, R | Exception]:
-        """Run `cmd` on all devices in parallel, independently; a failed device gets its exception as result."""
+    async def do[R](self, action: Action[R]) -> dict[str, R | Exception]:
+        """Do `action` on all devices in parallel, independently; a failed device gets its exception as result."""
 
         async def run_one(device: Device) -> R | Exception:
             try:
-                return await device.run(cmd)
+                return await device.do(action)
             except Exception as exc:
                 return exc
 

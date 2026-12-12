@@ -29,14 +29,14 @@ def scp_calls(fake_scp: FakeScp) -> list[tuple[str, str]]:
 
 
 async def test_download(connected: Device, fake_connect: FakeConnect, fake_scp: FakeScp, tmp_path: Path) -> None:
-    await connected.run(download("/var/log/messages", tmp_path))
+    await connected.do(download("/var/log/messages", tmp_path))
     assert cli_commands(fake_connect) == []
     assert scp_calls(fake_scp) == [("/var/log/messages", f"{tmp_path}/messages")]
 
 
 async def test_download_creates_local_folder(connected: Device, fake_scp: FakeScp, tmp_path: Path) -> None:
     local = tmp_path / "logs" / "r1"
-    await connected.run(download("/var/log/messages", local))
+    await connected.do(download("/var/log/messages", local))
     assert local.is_dir()
 
 
@@ -44,25 +44,25 @@ async def test_download_local_path_is_file(connected: Device, fake_scp: FakeScp,
     local = tmp_path / "file"
     local.write_text("")
     with pytest.raises(FileExistsError):
-        await connected.run(download("/var/log/messages", local))
+        await connected.do(download("/var/log/messages", local))
     assert fake_scp.calls == []
 
 
 async def test_download_from_host(connected: Device, fake_scp: FakeScp, tmp_path: Path) -> None:
-    await connected.run(download("/var/log/messages", tmp_path, host=True))
+    await connected.do(download("/var/log/messages", tmp_path, host=True))
     assert scp_calls(fake_scp) == [("/hostvar/log/messages", f"{tmp_path}/messages")]
 
 
 async def test_download_from_host_outside_var(connected: Device, fake_scp: FakeScp, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="r1: download: host path must be under /var: /etc/passwd"):
-        await connected.run(download("/etc/passwd", tmp_path, host=True))
+        await connected.do(download("/etc/passwd", tmp_path, host=True))
     assert fake_scp.calls == []
 
 
 async def test_download_from_re(
     connected: Device, fake_connect: FakeConnect, fake_scp: FakeScp, tmp_path: Path
 ) -> None:
-    await connected.run(download("/var/log/messages", tmp_path, re="re1"))
+    await connected.do(download("/var/log/messages", tmp_path, re="re1"))
     assert cli_commands(fake_connect) == [
         "file copy re1:/var/log/messages /tmp/re1.abcd.messages",
         "file delete /tmp/re1.abcd.messages",
@@ -73,7 +73,7 @@ async def test_download_from_re(
 async def test_download_from_both_res(
     connected: Device, fake_connect: FakeConnect, fake_scp: FakeScp, tmp_path: Path
 ) -> None:
-    await connected.run(download("/var/log/messages", tmp_path, re="both", tmp_folder="/var/tmp"))
+    await connected.do(download("/var/log/messages", tmp_path, re="both", tmp_folder="/var/tmp"))
     assert cli_commands(fake_connect) == [
         "file copy re0:/var/log/messages /var/tmp/re0.abcd.messages",
         "file delete /var/tmp/re0.abcd.messages",
@@ -91,7 +91,7 @@ async def test_download_deletes_tmp_file_on_failure(
 ) -> None:
     fake_scp.error = asyncssh.SFTPFailure("scp failed")
     with pytest.raises(asyncssh.SFTPFailure):
-        await connected.run(download("/var/log/messages", tmp_path, re="re0"))
+        await connected.do(download("/var/log/messages", tmp_path, re="re0"))
     assert cli_commands(fake_connect)[-1] == "file delete /tmp/re0.abcd.messages"
 
 
@@ -102,7 +102,7 @@ async def test_download_copy_error(
         stdout=b"file copy re0:/nope\nerror: could not resolve file: /nope\n"
     )
     with pytest.raises(CommandError, match="could not resolve file"):
-        await connected.run(download("/nope", tmp_path, re="re0"))
+        await connected.do(download("/nope", tmp_path, re="re0"))
     assert fake_scp.calls == []
 
 
@@ -110,7 +110,7 @@ TAR = 'request routing-engine execute command "tar -czf /tmp/abcd.var.log.messag
 
 
 async def test_download_tar(connected: Device, fake_connect: FakeConnect, fake_scp: FakeScp, tmp_path: Path) -> None:
-    await connected.run(download_tar("/var/log/messages", tmp_path))
+    await connected.do(download_tar("/var/log/messages", tmp_path))
     assert cli_commands(fake_connect) == [TAR, "file delete /tmp/abcd.var.log.messages.tgz"]
     assert scp_calls(fake_scp) == [("/tmp/abcd.var.log.messages.tgz", f"{tmp_path}/var.log.messages.tgz")]
 
@@ -118,7 +118,7 @@ async def test_download_tar(connected: Device, fake_connect: FakeConnect, fake_s
 async def test_download_tar_from_both_res(
     connected: Device, fake_connect: FakeConnect, fake_scp: FakeScp, tmp_path: Path
 ) -> None:
-    await connected.run(download_tar("/var/log/messages", tmp_path, re="both"))
+    await connected.do(download_tar("/var/log/messages", tmp_path, re="both"))
     assert cli_commands(fake_connect) == [
         TAR + " routing-engine both",
         "file rename re0:/tmp/abcd.var.log.messages.tgz /tmp/re0.abcd.var.log.messages.tgz",
@@ -141,7 +141,7 @@ async def test_download_tar_from_re(
     re: Literal["re0", "re1"],
     suffix: str,
 ) -> None:
-    await connected.run(download_tar("/var/log/messages", tmp_path, re=re))
+    await connected.do(download_tar("/var/log/messages", tmp_path, re=re))
     assert cli_commands(fake_connect)[0] == TAR + suffix
     assert [dst for _, dst in scp_calls(fake_scp)] == [f"{tmp_path}/{re}.var.log.messages.tgz"]
 
@@ -156,7 +156,7 @@ async def test_download_tar_from_re(
 async def test_download_tar_file_name(
     connected: Device, fake_scp: FakeScp, tmp_path: Path, remote_path: str, file_name: str
 ) -> None:
-    await connected.run(download_tar(remote_path, tmp_path))
+    await connected.do(download_tar(remote_path, tmp_path))
     assert scp_calls(fake_scp)[0][1] == f"{tmp_path}/{file_name}"
 
 
@@ -165,5 +165,5 @@ async def test_download_tar_deletes_tmp_file_on_failure(
 ) -> None:
     fake_scp.error = asyncssh.SFTPFailure("scp failed")
     with pytest.raises(asyncssh.SFTPFailure):
-        await connected.run(download_tar("/var/log/messages", tmp_path))
+        await connected.do(download_tar("/var/log/messages", tmp_path))
     assert cli_commands(fake_connect)[-1] == "file delete /tmp/abcd.var.log.messages.tgz"

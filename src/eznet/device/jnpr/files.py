@@ -4,7 +4,7 @@ import secrets
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
-from eznet.device.command import command
+from eznet.device.action import action
 
 from .run import cli_cmd
 
@@ -25,7 +25,7 @@ def _tmp_name(file_name: str) -> str:
     return f"{secrets.token_hex(2)}.{file_name}"
 
 
-@command
+@action
 async def download(
     device: Device,
     remote_path: PurePosixPath | str,
@@ -51,14 +51,14 @@ async def download(
     tmp_name = _tmp_name(file_name)
     for re_name in _selected_res(re):
         tmp_file = f"{tmp_folder}/{re_name}.{tmp_name}"
-        await device.run(cli_cmd(f"file copy {re_name}:{remote_path} {tmp_file}", timeout=FILE_CMD_TIMEOUT))
+        await device.do(cli_cmd(f"file copy {re_name}:{remote_path} {tmp_file}", timeout=FILE_CMD_TIMEOUT))
         try:
             await device.ssh.download(tmp_file, local_path / f"{re_name}.{file_name}")
         finally:
-            await device.run(cli_cmd(f"file delete {tmp_file}"))
+            await device.do(cli_cmd(f"file delete {tmp_file}"))
 
 
-@command
+@action
 async def download_tar(
     device: Device,
     remote_path: PurePosixPath | str,
@@ -77,7 +77,7 @@ async def download_tar(
     tmp_file = f"{tmp_folder}/{tmp_name}"
 
     re_command = {"re0": " re0", "re1": " re1", "both": " routing-engine both", None: ""}[re]
-    await device.run(
+    await device.do(
         cli_cmd(
             f'request routing-engine execute command "tar -czf {tmp_file} {remote_path}"{re_command}',
             timeout=FILE_CMD_TIMEOUT,
@@ -88,13 +88,13 @@ async def download_tar(
         try:
             await device.ssh.download(tmp_file, local_path / file_name)
         finally:
-            await device.run(cli_cmd(f"file delete {tmp_file}"))
+            await device.do(cli_cmd(f"file delete {tmp_file}"))
         return
 
     for re_name in _selected_res(re):
         re_tmp_file = f"{tmp_folder}/{re_name}.{tmp_name}"
-        await device.run(cli_cmd(f"file rename {re_name}:{tmp_file} {re_tmp_file}", timeout=FILE_CMD_TIMEOUT))
+        await device.do(cli_cmd(f"file rename {re_name}:{tmp_file} {re_tmp_file}", timeout=FILE_CMD_TIMEOUT))
         try:
             await device.ssh.download(re_tmp_file, local_path / f"{re_name}.{file_name}")
         finally:
-            await device.run(cli_cmd(f"file delete {re_tmp_file}"))
+            await device.do(cli_cmd(f"file delete {re_tmp_file}"))

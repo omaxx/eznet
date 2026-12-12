@@ -3,21 +3,21 @@ import asyncio
 import pytest
 
 from eznet.device import Device, DeviceGroup
-from eznet.device.command import command
+from eznet.device.action import action
 
 
-@command
+@action
 async def name_of(device: Device) -> str:
     return device.name
 
 
-@command
+@action
 async def wait_all(device: Device, barrier: asyncio.Barrier) -> str:
     await barrier.wait()  # passes only when all devices wait at the same time
     return device.id
 
 
-@command
+@action
 async def fail_on(device: Device, bad: str) -> str:
     await asyncio.sleep(0)
     if device.id == bad:
@@ -25,7 +25,7 @@ async def fail_on(device: Device, bad: str) -> str:
     return device.id
 
 
-@command
+@action
 async def hang(device: Device, cancelled: list[str]) -> str:
     try:
         await asyncio.Event().wait()
@@ -80,27 +80,27 @@ def test_group_filter_by_site(group: DeviceGroup) -> None:
     assert len(group(site="nowhere")) == 0
 
 
-async def test_group_run(group: DeviceGroup) -> None:
-    assert await group.run(name_of()) == {"lab1.r1": "r1", "lab1.r2": "r2", "lab2.r1": "r1", "core": "core"}
+async def test_group_do(group: DeviceGroup) -> None:
+    assert await group.do(name_of()) == {"lab1.r1": "r1", "lab1.r2": "r2", "lab2.r1": "r1", "core": "core"}
 
 
-async def test_group_run_in_parallel(group: DeviceGroup) -> None:
+async def test_group_do_in_parallel(group: DeviceGroup) -> None:
     barrier = asyncio.Barrier(len(group))
     async with asyncio.timeout(1):
-        result = await group.run(wait_all(barrier))
+        result = await group.do(wait_all(barrier))
     assert result == {"lab1.r1": "lab1.r1", "lab1.r2": "lab1.r2", "lab2.r1": "lab2.r1", "core": "core"}
 
 
-async def test_group_run_filtered(group: DeviceGroup) -> None:
-    assert await group(site="lab2").run(name_of()) == {"lab2.r1": "r1"}
+async def test_group_do_filtered(group: DeviceGroup) -> None:
+    assert await group(site="lab2").do(name_of()) == {"lab2.r1": "r1"}
 
 
-async def test_group_run_empty() -> None:
-    assert await DeviceGroup().run(name_of()) == {}
+async def test_group_do_empty() -> None:
+    assert await DeviceGroup().do(name_of()) == {}
 
 
-async def test_group_run_error_is_returned(group: DeviceGroup) -> None:
-    result = await group.run(fail_on("lab1.r2"))
+async def test_group_do_error_is_returned(group: DeviceGroup) -> None:
+    result = await group.do(fail_on("lab1.r2"))
     error = result["lab1.r2"]
     assert isinstance(error, RuntimeError)
     assert str(error) == "lab1.r2: boom"
@@ -111,15 +111,15 @@ async def test_group_run_error_is_returned(group: DeviceGroup) -> None:
     }
 
 
-async def test_group_run_filtered_with_error(group: DeviceGroup) -> None:
-    result = await group(site="lab1").run(fail_on("lab1.r1"))
+async def test_group_do_filtered_with_error(group: DeviceGroup) -> None:
+    result = await group(site="lab1").do(fail_on("lab1.r1"))
     assert isinstance(result["lab1.r1"], RuntimeError)
     assert result["lab1.r2"] == "lab1.r2"
 
 
-async def test_group_run_cancel_cancels_all(group: DeviceGroup) -> None:
+async def test_group_do_cancel_cancels_all(group: DeviceGroup) -> None:
     cancelled: list[str] = []
-    task = asyncio.create_task(group.run(hang(cancelled)))
+    task = asyncio.create_task(group.do(hang(cancelled)))
     await asyncio.sleep(0.01)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):

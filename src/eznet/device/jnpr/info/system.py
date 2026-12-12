@@ -33,7 +33,7 @@ class SysInfo(Info):
 
     @classmethod
     async def fetch(cls, device: Device) -> Self:
-        xml = await device.run(lxml_cmd("show system information"))
+        xml = await device.do(lxml_cmd("show system information"))
         if (system_info := xml.find("system-information")) is not None:
             return cls.from_xml(system_info)
         cls.raise_error(xml)

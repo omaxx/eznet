@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from functools import cached_property
 
-from .command import Command
+from .action import Action
 from .drivers import SSH
 
 
@@ -39,5 +39,5 @@ class Device:
     def ssh(self) -> SSH:
         return SSH(self)
 
-    async def run[R](self, cmd: Command[R]) -> R:
-        return await cmd(self)
+    async def do[R](self, action: Action[R]) -> R:
+        return await action(self)

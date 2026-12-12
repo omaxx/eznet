@@ -305,3 +305,31 @@ Exported from `eznet.device`. Tests: `tests/test_group.py`, 12 tests.
   - `asyncio.gather(..., return_exceptions=True)` is not used: it would also return `CancelledError` / `KeyboardInterrupt` as results, and is typed `R | BaseException`.
 
 Tests check real parallel execution with an `asyncio.Barrier`, which only lets devices through once all have arrived.
+
+# Add SSH actions; rename `command` -> `action`, `run` -> `do`
+
+## SSH actions (`device/drivers/ssh.py`)
+
+- **Added:** module-level actions matching the public methods of `SSH`, so they can be used with `Device.do` and `DeviceGroup.do`:
+  - `is_connected(iface=0) -> bool` (an `async` wrapper; actions must be awaitable)
+  - `connect(iface=0)`, `disconnect(iface=0)`
+  - `run(cmd, iface=0, *, stdin=None, console=None, timeout=None) -> CmdExec`
+  - `download(src, dst, iface=0)`, `upload(src, dst, iface=0) -> list[str]`
+- `ssh[iface]` and `async with device.ssh(iface)` have no action version: they don't return a value for `do`.
+- Usage: `await device.do(ssh.run("show version"))`, `await devices(site="sp").do(ssh.run("show version"))`.
+
+Tests: `tests/test_ssh_actions.py`, 6 tests, including a site-filtered group where only the selected devices are contacted, and a group where one device isn't connected and gets `RuntimeError` as its result.
+
+## Rename
+
+The same words were used for device commands (`"show version"`) and for library operations performed on a device. After the rename, a **cmd** is executed on the device, and an **action** is done by `do`.
+
+| Before | After |
+|---|---|
+| `eznet/device/command.py`, `@command`, `Command[R]` | `eznet/device/action.py`, `@action`, `Action[R]` |
+| `Device.run(cmd)` | `Device.do(action)` |
+| `DeviceGroup.run(cmd)` | `DeviceGroup.do(action)` |
+
+Not renamed: `ssh.run` (function), `SSH.run` / `Connection.run` (methods), `CmdExec`, the jnpr `*_cmd` actions. `do` is short for interactive use (IPython).
+
+Tests: `tests/test_command.py` -> `tests/test_action.py`; `Device` / `DeviceGroup` calls changed from `.run(` to `.do(`.

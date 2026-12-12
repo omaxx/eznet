@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 import asyncssh
 
 from eznet import settings
+from eznet.device.action import action
 
 if TYPE_CHECKING:
     from rich.console import Console
@@ -395,3 +396,44 @@ class SSH:
             yield conn
         finally:
             await conn.disconnect()
+
+
+# Actions for `Device.do` / `DeviceGroup.do`, e.g. `await device.do(ssh.run("show version"))`
+
+
+@action
+async def is_connected(device: Device, iface: int | str = 0) -> bool:
+    return device.ssh.is_connected(iface)
+
+
+@action
+async def connect(device: Device, iface: int | str = 0) -> None:
+    await device.ssh.connect(iface)
+
+
+@action
+async def disconnect(device: Device, iface: int | str = 0) -> None:
+    await device.ssh.disconnect(iface)
+
+
+@action
+async def run(
+    device: Device,
+    cmd: str,
+    iface: int | str = 0,
+    *,
+    stdin: str | None = None,
+    console: Console | None = None,
+    timeout: float | None = None,
+) -> CmdExec:
+    return await device.ssh.run(cmd, iface, stdin=stdin, console=console, timeout=timeout)
+
+
+@action
+async def download(device: Device, src: str, dst: str | Path, iface: int | str = 0) -> list[str]:
+    return await device.ssh.download(src, dst, iface)
+
+
+@action
+async def upload(device: Device, src: str | Path, dst: str, iface: int | str = 0) -> list[str]:
+    return await device.ssh.upload(src, dst, iface)
