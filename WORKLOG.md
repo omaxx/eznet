@@ -333,3 +333,22 @@ The same words were used for device commands (`"show version"`) and for library 
 Not renamed: `ssh.run` (function), `SSH.run` / `Connection.run` (methods), `CmdExec`, the jnpr `*_cmd` actions. `do` is short for interactive use (IPython).
 
 Tests: `tests/test_command.py` -> `tests/test_action.py`; `Device` / `DeviceGroup` calls changed from `.run(` to `.do(`.
+
+# Rename `jnpr.info` -> `jnpr.get`, add `get.system.info()`
+
+- **Changed:** package `device/jnpr/info/` renamed to `device/jnpr/get/`.
+  - `InfoError` and `Info` moved from `info/__init__.py` to `get/base.py`, unchanged.
+  - `get/__init__.py` imports `system` and re-exports `Info`, `InfoError`, so `get.system` is available after `from eznet.device.jnpr import get`. Keeping the base classes in `base.py` avoids `get/__init__.py` and `system.py` importing each other.
+- **Added:** action `get.system.info() -> SysInfo` (`@action`, returns `SysInfo.fetch(device)`).
+- **Changed:** `jnpr/__init__.py` exposes the modules `files`, `get`, `run`; function exports (`cli_cmd`, `download`, `CommandError`, ...) stay.
+
+Usage:
+
+```python
+from eznet.device.jnpr import get, run
+
+await device.do(run.cli_cmd("show system information"))
+await device.do(get.system.info())
+```
+
+Tests: `tests/test_jnpr_info.py` -> `tests/test_jnpr_get.py`, 3 new tests for `get.system.info()` and the `run` / `get` module usage.

@@ -3,9 +3,9 @@ from fakes import FakeConnect, FakeReply
 from lxml import etree
 
 from eznet.device import Device
-from eznet.device.jnpr import CommandError
-from eznet.device.jnpr.info import InfoError
-from eznet.device.jnpr.info.system import SysInfo
+from eznet.device.jnpr import CommandError, get, run
+from eznet.device.jnpr.get import InfoError
+from eznet.device.jnpr.get.system import SysInfo
 
 CMD = "show system information | display xml"
 
@@ -89,3 +89,24 @@ async def test_sys_info_fetch_cli_error(connected: Device, fake_connect: FakeCon
     with pytest.raises(CommandError, match="permission denied") as exc_info:
         await SysInfo.fetch(connected)
     assert not isinstance(exc_info.value, InfoError)
+
+
+async def test_get_system_info_action(connected: Device, fake_connect: FakeConnect) -> None:
+    fake_connect.outputs[CMD] = FakeReply(stdout=SYSTEM_INFORMATION)
+    info = await connected.do(get.system.info())
+    assert isinstance(info, SysInfo)
+    assert info.hostname == "r1"
+    assert info.hw_model == "mx960"
+
+
+async def test_get_system_info_action_error(connected: Device, fake_connect: FakeConnect) -> None:
+    fake_connect.outputs[CMD] = FakeReply(stdout=b"<rpc-reply><cli/></rpc-reply>")
+    with pytest.raises(InfoError, match=r"^SysInfo: unexpected reply$"):
+        await connected.do(get.system.info())
+
+
+async def test_jnpr_modules_usage(connected: Device, fake_connect: FakeConnect) -> None:
+    fake_connect.outputs["show system information"] = FakeReply(stdout=b"Hostname: r1\n")
+    fake_connect.outputs[CMD] = FakeReply(stdout=SYSTEM_INFORMATION)
+    assert await connected.do(run.cli_cmd("show system information")) == "Hostname: r1\n"
+    assert (await connected.do(get.system.info())).hostname == "r1"

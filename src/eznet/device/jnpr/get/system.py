@@ -3,9 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 
+from eznet.device.action import action
 from eznet.device.jnpr.run import lxml_cmd
 
-from . import Info
+from .base import Info
 
 if TYPE_CHECKING:
     from lxml import etree
@@ -37,3 +38,8 @@ class SysInfo(Info):
         if (system_info := xml.find("system-information")) is not None:
             return cls.from_xml(system_info)
         cls.raise_error(xml)
+
+
+@action
+async def info(device: Device) -> SysInfo:
+    return await SysInfo.fetch(device)
