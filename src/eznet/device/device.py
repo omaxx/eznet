@@ -14,7 +14,7 @@ class Device:
 
     ips: dict[int | str, str] = field(init=False)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.ip is None:
             self.ips = {0: self.name}
         elif isinstance(self.ip, str):

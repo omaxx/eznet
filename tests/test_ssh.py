@@ -47,12 +47,15 @@ class FakeConnect:
     outputs: dict[str, str | bytes | None] = field(default_factory=dict)
     calls: list[dict[str, Any]] = field(default_factory=list)
     conns: dict[str, FakeConnection] = field(default_factory=dict)
+    exc: Exception | None = None
 
     async def __call__(
         self, host: str, client_factory: Callable[[], asyncssh.SSHClient], **kwargs: Any
     ) -> FakeConnection:
         self.calls.append({"host": host, **kwargs})
         await asyncio.sleep(0)  # let other tasks run, like a real connect does
+        if self.exc is not None:
+            raise self.exc
         self.conns[host] = FakeConnection(host, self.outputs, client_factory())
         return self.conns[host]
 
@@ -289,7 +292,9 @@ async def test_state_change_is_logged(
     await device.ssh.disconnect("eth0")
     await device.ssh.disconnect("eth0")
     assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (logging.INFO, "r1: ssh(eth0): CONNECTING"),
         (logging.INFO, "r1: ssh(eth0): CONNECTED"),
+        (logging.INFO, "r1: ssh(eth0): DISCONNECTING"),
         (logging.INFO, "r1: ssh(eth0): DISCONNECTED"),
     ]
 
@@ -301,7 +306,9 @@ async def test_log_uses_ip_for_int_iface(
     await device.ssh.connect()
     await device.ssh.disconnect()
     assert [r.getMessage() for r in caplog.records] == [
+        "r1: ssh(0): CONNECTING",  # ip is not resolved yet
         "r1: ssh(10.0.0.1): CONNECTED",
+        "r1: ssh(10.0.0.1): DISCONNECTING",
         "r1: ssh(10.0.0.1): DISCONNECTED",
     ]
 
@@ -309,7 +316,10 @@ async def test_log_uses_ip_for_int_iface(
 async def test_log_uses_resolved_ip(fake_connect: FakeConnect, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO, logger="eznet.device.drivers.ssh")
     await Device("r1").ssh.connect()
-    assert [r.getMessage() for r in caplog.records] == ["r1: ssh(192.0.2.1): CONNECTED"]
+    assert [r.getMessage() for r in caplog.records] == [
+        "r1: ssh(0): CONNECTING",
+        "r1: ssh(192.0.2.1): CONNECTED",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -330,8 +340,9 @@ async def test_connect_resolves_ip(fake_connect: FakeConnect, host: str, expecte
 
 async def test_connect_resolution_failure(fake_connect: FakeConnect) -> None:
     device = Device("r1", ip="unknown-host")
-    with pytest.raises(socket.gaierror):
+    with pytest.raises(ConnectionError, match=r"r1: ssh\(0\): gaierror: .*Name or service not known") as exc_info:
         await device.ssh.connect()
+    assert isinstance(exc_info.value.__cause__, socket.gaierror)
     assert device.ssh[0].state is State.DISCONNECTED
     assert fake_connect.calls == []
 
@@ -374,7 +385,10 @@ async def test_disconnect_is_logged_once(
     await device.ssh.connect("eth0")
     caplog.set_level(logging.INFO, logger="eznet.device.drivers.ssh")
     await device.ssh.disconnect("eth0")
-    assert [r.getMessage() for r in caplog.records] == ["r1: ssh(eth0): DISCONNECTED"]
+    assert [r.getMessage() for r in caplog.records] == [
+        "r1: ssh(eth0): DISCONNECTING",
+        "r1: ssh(eth0): DISCONNECTED",
+    ]
 
 
 async def test_concurrent_connects_open_one_connection(device: Device, fake_connect: FakeConnect) -> None:
@@ -388,3 +402,143 @@ async def test_disconnect_waits_for_connect(device: Device, fake_connect: FakeCo
     assert not device.ssh.is_connected("eth0")
     assert device.ssh["eth0"].client is None
     assert fake_connect.conns["10.0.0.2"].closed
+
+
+async def test_state_is_connecting_during_connect(device: Device, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[State] = []
+
+    async def connect(host: str, **kwargs: Any) -> None:
+        seen.append(device.ssh["eth0"].state)
+        raise ConnectionRefusedError("refused")
+
+    monkeypatch.setattr(asyncssh, "connect", connect)
+    with pytest.raises(ConnectionError):
+        await device.ssh.connect("eth0")
+    assert seen == [State.CONNECTING]
+
+
+async def test_state_is_disconnecting_during_disconnect(device: Device, fake_connect: FakeConnect) -> None:
+    await device.ssh.connect("eth0")
+    fake = fake_connect.conns["10.0.0.2"]
+    seen: list[State] = []
+    close = fake.close
+
+    def record_and_close() -> None:
+        seen.append(device.ssh["eth0"].state)
+        close()
+
+    fake.close = record_and_close  # type: ignore[method-assign]
+    await device.ssh.disconnect("eth0")
+    assert seen == [State.DISCONNECTING]
+    assert device.ssh["eth0"].state is State.DISCONNECTED
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected_type", "level"),
+    [
+        (PermissionError("denied"), PermissionError, logging.ERROR),
+        (asyncssh.PermissionDenied("denied"), PermissionError, logging.ERROR),
+        (socket.gaierror("denied"), ConnectionError, logging.ERROR),
+        (TimeoutError("denied"), ConnectionError, logging.ERROR),
+        (ConnectionRefusedError("denied"), ConnectionError, logging.ERROR),
+        (OSError("denied"), ConnectionError, logging.ERROR),
+        (asyncssh.ConnectionLost("denied"), ConnectionError, logging.ERROR),
+        (ValueError("denied"), ValueError, logging.CRITICAL),
+    ],
+)
+async def test_connect_failure(
+    device: Device,
+    fake_connect: FakeConnect,
+    caplog: pytest.LogCaptureFixture,
+    exc: Exception,
+    expected_type: type[Exception],
+    level: int,
+) -> None:
+    fake_connect.exc = exc
+    name = exc.__class__.__name__
+    caplog.set_level(logging.INFO, logger="eznet.device.drivers.ssh")
+    with pytest.raises(expected_type) as exc_info:
+        await device.ssh.connect("eth0")
+    if expected_type is ValueError:
+        assert exc_info.value is exc
+    else:
+        assert str(exc_info.value) == f"r1: ssh(eth0): {name}: denied"
+        assert exc_info.value.__cause__ is exc
+    conn = device.ssh["eth0"]
+    assert conn.state is State.DISCONNECTED
+    assert conn.client is None
+    assert conn.error is exc
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (logging.INFO, "r1: ssh(eth0): CONNECTING"),
+        (level, f"r1: ssh(eth0): {name}: denied"),
+    ]
+
+
+async def test_connect_after_failure(device: Device, fake_connect: FakeConnect) -> None:
+    fake_connect.exc = ConnectionRefusedError("refused")
+    with pytest.raises(ConnectionError):
+        await device.ssh.connect("eth0")
+    assert device.ssh["eth0"].error is not None
+    fake_connect.exc = None
+    await device.ssh.connect("eth0")
+    assert device.ssh.is_connected("eth0")
+    assert device.ssh["eth0"].error is None
+
+
+async def test_connect_cancelled(
+    device: Device, fake_connect: FakeConnect, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def hang(host: str, **kwargs: Any) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(asyncssh, "connect", hang)
+    caplog.set_level(logging.INFO, logger="eznet.device.drivers.ssh")
+    task = asyncio.create_task(device.ssh.connect("eth0"))
+    await asyncio.sleep(0.01)
+    states = [device.ssh["eth0"].state]
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    states.append(device.ssh["eth0"].state)
+    assert states == [State.CONNECTING, State.DISCONNECTED]
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (logging.INFO, "r1: ssh(eth0): CONNECTING"),
+        (logging.WARNING, "r1: ssh(eth0): CancelledError: "),
+    ]
+
+    monkeypatch.setattr(asyncssh, "connect", fake_connect)
+    await device.ssh.connect("eth0")  # lock is released
+    assert device.ssh.is_connected("eth0")
+
+
+def test_error_is_none_initially(device: Device) -> None:
+    assert device.ssh["eth0"].error is None
+
+
+@pytest.mark.parametrize("exc", [None, ConnectionResetError("reset by peer")])
+async def test_connection_lost_saves_error(device: Device, fake_connect: FakeConnect, exc: Exception | None) -> None:
+    await device.ssh.connect("eth0")
+    fake_connect.conns["10.0.0.2"].lose(exc)
+    assert device.ssh["eth0"].error is exc
+
+
+async def test_disconnect_keeps_no_error(device: Device, fake_connect: FakeConnect) -> None:
+    await device.ssh.connect("eth0")
+    await device.ssh.disconnect("eth0")
+    assert device.ssh["eth0"].error is None
+
+
+async def test_cancelled_error_is_not_saved(device: Device, monkeypatch: pytest.MonkeyPatch) -> None:
+    conn = device.ssh["eth0"]
+    conn.error = ConnectionResetError("old error")
+
+    async def hang(host: str, **kwargs: Any) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(asyncssh, "connect", hang)
+    task = asyncio.create_task(conn.connect())
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert conn.error is None  # cleared on CONNECTING, CancelledError not saved

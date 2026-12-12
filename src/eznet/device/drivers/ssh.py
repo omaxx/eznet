@@ -19,7 +19,9 @@ logger = logging.getLogger(__name__)
 
 class State(Enum):
     DISCONNECTED = auto()
+    CONNECTING = auto()
     CONNECTED = auto()
+    DISCONNECTING = auto()
 
 
 async def resolve(host: str) -> str:
@@ -47,6 +49,7 @@ class Connection:
         self.ip: str | None = None
         self.client: asyncssh.SSHClientConnection | None = None
         self.state = State.DISCONNECTED
+        self.error: Exception | None = None
         self.lock = asyncio.Lock()
 
     def __str__(self) -> str:
@@ -58,15 +61,49 @@ class Connection:
         async with self.lock:
             if self.client is not None:
                 return
-            self.ip = await resolve(self.device.ips[self.iface])
-            self.client = await asyncssh.connect(
-                self.ip,
-                username=self.device.user_name,
-                password=self.device.user_pass,
-                client_factory=lambda: _Client(self._connection_lost),
-            )
-            self.state = State.CONNECTED
-            logger.info("%s: %s: CONNECTED", self.device, self)
+            self.state = State.CONNECTING
+            self.error = None
+            logger.info(f"{self.device}: {self}: CONNECTING")
+            try:
+                self.ip = await resolve(self.device.ips[self.iface])
+                self.client = await asyncssh.connect(
+                    self.ip,
+                    username=self.device.user_name,
+                    password=self.device.user_pass,
+                    client_factory=lambda: _Client(self._connection_lost),
+                )
+            except (
+                PermissionError,
+                asyncssh.PermissionDenied,
+            ) as exc:
+                self.state = State.DISCONNECTED
+                self.error = exc
+                logger.error(f"{self.device}: {self}: {exc.__class__.__name__}: {exc}")
+                raise PermissionError(f"{self.device}: {self}: {exc.__class__.__name__}: {exc}") from exc
+            except (
+                socket.gaierror,
+                TimeoutError,
+                asyncio.exceptions.TimeoutError,
+                ConnectionError,
+                OSError,  # Network unreachable
+                asyncssh.Error,
+            ) as exc:
+                self.state = State.DISCONNECTED
+                self.error = exc
+                logger.error(f"{self.device}: {self}: {exc.__class__.__name__}: {exc}")
+                raise ConnectionError(f"{self.device}: {self}: {exc.__class__.__name__}: {exc}") from exc
+            except asyncio.CancelledError as exc:
+                self.state = State.DISCONNECTED
+                logger.warning(f"{self.device}: {self}: {exc.__class__.__name__}: {exc}")
+                raise
+            except Exception as exc:
+                self.state = State.DISCONNECTED
+                self.error = exc
+                logger.critical(f"{self.device}: {self}: {exc.__class__.__name__}: {exc}")
+                raise
+            else:
+                self.state = State.CONNECTED
+                logger.info(f"{self.device}: {self}: CONNECTED")
 
     def _connection_lost(self, exc: Exception | None) -> None:
         if self.client is None:
@@ -74,14 +111,17 @@ class Connection:
         self.client = None
         self.state = State.DISCONNECTED
         if exc is None:
-            logger.info("%s: %s: DISCONNECTED", self.device, self)
+            logger.info(f"{self.device}: {self}: DISCONNECTED")
         else:
-            logger.error("%s: %s: %s: %s", self.device, self, exc.__class__.__name__, exc)
+            self.error = exc
+            logger.error(f"{self.device}: {self}: {exc.__class__.__name__}: {exc}")
 
     async def disconnect(self) -> None:
         async with self.lock:
             if (client := self.client) is None:
                 return
+            self.state = State.DISCONNECTING
+            logger.info(f"{self.device}: {self}: DISCONNECTING")
             client.close()
             await client.wait_closed()
 
