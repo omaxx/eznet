@@ -9,4 +9,3 @@ if TYPE_CHECKING:
 class SSH:
     def __init__(self, device: Device) -> None:
         self.device = device
-        
