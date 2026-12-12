@@ -7,7 +7,9 @@ authors = [
     { name = "Maxim Orlov", email = "maxx.orlov@gmail.com" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "asyncssh>=2.24.2",
+]
 
 [project.scripts]
 eznet = "eznet:main"
@@ -20,11 +22,17 @@ build-backend = "uv_build"
 dev = [
     "mypy>=2.4.1",
     "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
     "ruff>=0.17.7",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = [
+    "ignore:DSA is deprecated",  # asyncssh imports DSA from cryptography >= 51
+]
 
 [tool.mypy]
 strict = true

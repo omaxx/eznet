@@ -60,3 +60,7 @@ def test_ssh_not_in_repr_and_eq() -> None:
     _ = device.ssh
     assert "ssh" not in repr(device)
     assert device == Device("r1")
+
+
+def test_device_str() -> None:
+    assert str(Device("r1", ip="10.0.0.1")) == "r1"
