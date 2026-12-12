@@ -3,7 +3,7 @@ from typing import Any
 
 import asyncssh
 import pytest
-from fakes import FakeConnect
+from fakes import FakeConnect, FakeScp
 
 from eznet.device import Device
 
@@ -35,3 +35,10 @@ def device() -> Device:
         user_name="admin",
         user_pass="secret",
     )
+
+
+@pytest.fixture
+def fake_scp(monkeypatch: pytest.MonkeyPatch) -> FakeScp:
+    fake = FakeScp()
+    monkeypatch.setattr(asyncssh, "scp", fake)
+    return fake

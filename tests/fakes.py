@@ -98,3 +98,29 @@ class FakeConnect:
             raise self.exc
         self.conns[host] = FakeConnection(host, self.outputs, client_factory())
         return self.conns[host]
+
+
+@dataclass
+class FakeScp:
+    """Fake asyncssh.scp: reports progress for `files` as (src, dst, size), in `chunks` steps per file."""
+
+    files: list[tuple[str, str, int]] = field(default_factory=list)
+    chunks: int = 2
+    error: Exception | None = None
+    hang: bool = False
+    calls: list[dict[str, Any]] = field(default_factory=list)
+    on_progress: Callable[[], None] | None = None
+
+    async def __call__(self, src: Any, dst: Any, *, progress_handler: Any, **kwargs: Any) -> None:
+        self.calls.append({"src": src, "dst": dst, **kwargs})
+        for src_file, dst_file, size in self.files:
+            steps = [size * (i + 1) // self.chunks for i in range(self.chunks)] if size else [0]
+            for received in steps:
+                progress_handler(src_file.encode(), dst_file.encode(), received, size)
+                if self.on_progress is not None:
+                    self.on_progress()
+                await asyncio.sleep(0)
+        if self.hang:
+            await asyncio.Event().wait()
+        if self.error is not None:
+            raise self.error

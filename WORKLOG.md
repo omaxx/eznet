@@ -1,4 +1,4 @@
-# Add junos commands to device.junos.run
+# Add junos commands to device.jnpr.run
 
 Module: `src/eznet/device/jnpr/run.py`. Exported from `eznet.device.jnpr`: `CommandError`, `cli_cmd`, `shell_cmd`, `pfe_cmd`, `re_cmd`, `host_cmd`, `xml_cmd`, `lxml_cmd`, `json_cmd`.
 
@@ -167,3 +167,77 @@ Runs `<cmd> | display json`, checks for a CLI error, and parses with `json.loads
 
 **Not changed (in `PLAN.md`)**
 - Errors reported inside the JSON.
+
+# Add `Device.run` and `device.jnpr.files`
+
+## `@command` decorator and `Device.run`
+
+- **Added:** `src/eznet/device/command.py`.
+  - `command` turns `async def f(device, *args, **kwargs) -> R` into `f(*args, **kwargs) -> Command[R]`. Calling the decorated function runs nothing; the returned command runs when passed to `Device.run`.
+  - `type Command[R] = Callable[[Device], Awaitable[R]]`.
+  - It uses `ParamSpec` and `Concatenate`, so arguments of decorated functions keep their exact types, e.g. `cli_cmd("show version", timeout=10)`.
+  - It uses `functools.wraps`, so `__name__` and `__doc__` are kept.
+  - A command object can be run on several devices.
+- **Added:** `Device.run(cmd: Command[R]) -> R`. It replaces `Device.__call__()` from old code.
+- **Changed:** all 8 functions in `device.jnpr.run` are decorated with `@command`. Calls change from `await cli_cmd(device, "show version")` to `await device.run(cli_cmd("show version"))`.
+
+Tests: `tests/test_command.py` (4 tests), and all 40 calls in `tests/test_jnpr_run.py` converted to `device.run(...)`.
+
+## `device.jnpr.files`
+
+Module: `src/eznet/device/jnpr/files.py`. Exported from `eznet.device.jnpr`: `download`, `download_tar`. Both are decorated with `@command`.
+
+Constants: `TMP_FOLDER = "/tmp"` (the default temp folder on the device; `# noqa: S108`, since it isn't a local temp folder) and `FILE_CMD_TIMEOUT = 300.0`.
+
+### `download(remote_path, local_path=".", re=None, host=False, tmp_folder=TMP_FOLDER) -> None`
+
+- Without `re`: scp `remote_path` to `local_path/<name>`.
+- With `re`: for each selected RE, `file copy <re>:<remote_path> <tmp_folder>/<re>.<token>.<name>`, then scp to `local_path/<re>.<name>`, then `file delete` of the temp file.
+- With `host=True`: `/var/...` becomes `/hostvar/...`.
+
+**Bugs found in old code**
+- `file delete` runs only if the download succeeds: a failed or cancelled download leaves the temp file on the device.
+- `Path` is used for remote paths; it follows the local OS rules, so on Windows it would produce `\var\log\...`.
+- `host=True` with a path outside `/var` fails with a raw `ValueError` from `relative_to`.
+- `if not local_path.exists(): local_path.mkdir(...)`: if `local_path` exists as a file, the error shows up later at download time, and the check-then-create can race.
+- The `re0` and `re1` blocks are duplicated.
+- Old API: `await device(cli_cmd(...))`.
+
+**Changed**
+- The temp file is deleted in `finally`.
+- Remote paths use `PurePosixPath`.
+- `host=True` with a path outside `/var` raises `ValueError("<device>: download: host path must be under /var: <path>")` before anything runs.
+- `local_path.mkdir(parents=True, exist_ok=True)`: an existing file at `local_path` raises `FileExistsError` before anything runs.
+- `re: Literal["re0", "re1", "both"] | None = None` instead of `""` for the current RE.
+- One loop over the selected REs (`_selected_res`); local paths are built with `/` (`local_path / name`).
+- Temp names use `secrets.token_hex(2)` instead of `random.choices` (`_tmp_name`).
+- `await device.run(cli_cmd(...))`.
+
+**Not changed (in `PLAN.md`)**
+- The return value is still `None`.
+
+### `download_tar(remote_path, local_path=".", re=None, tmp_folder=TMP_FOLDER) -> None`
+
+- Runs `request routing-engine execute command "tar -czf <tmp_folder>/<token>.<name>.tgz <remote_path>"`, with ` re0` / ` re1` / ` routing-engine both` appended for `re`.
+- Without `re`: scp the archive to `local_path/<name>.tgz`, then `file delete`.
+- With `re`: for each selected RE, `file rename <re>:<tmp> <tmp_folder>/<re>.<token>.<name>.tgz`, then scp to `local_path/<re>.<name>.tgz`, then `file delete`.
+- The archive name is `remote_path` without a leading `/`, with `/` replaced by `.`, `*` removed, and `.tgz` added.
+
+**Bugs found in old code**
+- The same as `download`: no cleanup on failure, `Path` for remote paths, the local folder check, duplicated RE blocks, the old API.
+
+**Changed**
+- The same fixes as `download`: cleanup in `finally`, `PurePosixPath`, `mkdir(exist_ok=True)`, `re=None`, one loop over REs, `secrets.token_hex`, `device.run(...)`.
+
+**Not changed (in `PLAN.md`)**
+- The tar command puts the RE target last, unlike `re_cmd`, which puts it first.
+- `file rename` across REs (`download` uses `file copy`).
+- The double dot in archive names: `/var/log/*` -> `var.log..tgz`.
+- The fixed timeouts, unchecked `tar` errors on stderr, the `/tmp` default, and a cleanup error replacing the original error.
+- The return value is still `None`.
+
+Tests: `tests/test_jnpr_files.py`, 16 tests, with a fixed temp token.
+
+## Tests
+
+- `FakeScp` moved from `tests/test_ssh_transfer.py` to `tests/fakes.py`, and the `fake_scp` fixture to `tests/conftest.py`, so the SSH and jnpr tests share them.

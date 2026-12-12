@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from functools import cached_property
 
+from .command import Command
 from .drivers import SSH
 
 
@@ -32,3 +33,6 @@ class Device:
     @cached_property
     def ssh(self) -> SSH:
         return SSH(self)
+
+    async def run[R](self, cmd: Command[R]) -> R:
+        return await cmd(self)

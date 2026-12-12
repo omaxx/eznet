@@ -8,6 +8,7 @@ from xml.etree import ElementTree
 from lxml import etree
 
 from eznet import settings
+from eznet.device.command import command
 
 if TYPE_CHECKING:
     from eznet.device import Device
@@ -30,12 +31,14 @@ def _check_output_for_errors(device: Device, cmd: str, output: str, label: str =
         raise CommandError(message)
 
 
+@command
 async def cli_cmd(device: Device, cmd: str, timeout: float | None = None) -> str:
     result = await device.ssh.run(cmd, timeout=timeout)
     _check_output_for_errors(device, cmd, result.stdout)
     return result.stdout
 
 
+@command
 async def shell_cmd(
     device: Device,
     cmd: str,
@@ -69,6 +72,7 @@ async def shell_cmd(
     return output
 
 
+@command
 async def pfe_cmd(device: Device, cmd: str, fpc: int = 0, timeout: float | None = None) -> str:
     result = await device.ssh.run(f'request pfe execute target fpc{fpc} command "{cmd}" timeout 0', timeout=timeout)
     _check_output_for_errors(device, cmd, result.stdout, label="pfe_cmd")
@@ -85,6 +89,7 @@ async def pfe_cmd(device: Device, cmd: str, fpc: int = 0, timeout: float | None 
     return output
 
 
+@command
 async def re_cmd(
     device: Device,
     cmd: str,
@@ -107,12 +112,14 @@ async def re_cmd(
     return result.stdout
 
 
+@command
 async def host_cmd(device: Device, cmd: str, timeout: float | None = None) -> str:
     result = await device.ssh.run(f'request app-engine host-cmd "{cmd}"', timeout=timeout)
     _check_output_for_errors(device, cmd, result.stdout, label="host_cmd")
     return result.stdout
 
 
+@command
 async def xml_cmd(device: Device, cmd: str, timeout: float | None = None) -> ElementTree.Element:
     result = await device.ssh.run(f"{cmd} | display xml", timeout=timeout)
 
@@ -128,6 +135,7 @@ async def xml_cmd(device: Device, cmd: str, timeout: float | None = None) -> Ele
         raise CommandError(f"xml parse error: {exc}") from exc
 
 
+@command
 async def lxml_cmd(device: Device, cmd: str, timeout: float | None = None) -> etree._Element:
     result = await device.ssh.run(f"{cmd} | display xml", timeout=timeout)
 
@@ -144,6 +152,7 @@ async def lxml_cmd(device: Device, cmd: str, timeout: float | None = None) -> et
         raise CommandError(f"xml parse error: {exc}") from exc
 
 
+@command
 async def json_cmd(device: Device, cmd: str, timeout: float | None = None) -> dict[str, Any]:
     result = await device.ssh.run(f"{cmd} | display json", timeout=timeout)
 
