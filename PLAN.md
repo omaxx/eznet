@@ -19,6 +19,7 @@ Postponed things: features to add, open decisions, known issues and housekeeping
   - `raise ValueError()` has no message; `TypeError` with a message fits a wrong argument type better.
   - The dict comprehensions can be `dict(enumerate(...))` and `dict(...)`.
   - `ips` could be `field(init=False, repr=False, compare=False)`.
+- [ ] **`DeviceGroup` filters.** Only `group(site=...)` exists; other filters (e.g. by name or by a predicate) can be added the same way.
 
 ## SSH
 

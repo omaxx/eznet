@@ -282,3 +282,26 @@ Package: `src/eznet/device/jnpr/info/`. Tests: `tests/test_jnpr_info.py`, 10 tes
 
 **Not changed (in `PLAN.md`)**
 - Which commands report errors in `<output>`, and whether multi-RE or virtual-chassis systems wrap `<system-information>`, need checking on real devices.
+
+# Add `Device.site`, `Device.id` and `DeviceGroup`
+
+## `Device`
+
+- **Added:** `site: str | None = None`.
+- **Added:** property `id`: `name`, or `<site>.<name>` when `site` is set (e.g. `lab1.r1`).
+- **Changed:** `str(device)` returns `id` instead of `name`, so logs and error messages tell apart devices with the same name in different sites. Devices without a site look the same as before.
+
+## `DeviceGroup` (`src/eznet/device/group.py`)
+
+Exported from `eznet.device`. Tests: `tests/test_group.py`, 12 tests.
+
+- `DeviceGroup(devices)`: devices keyed by `id`; a duplicate `id` raises `ValueError("duplicate device id: <id>")`.
+- `group[id]` -> `Device`; an unknown `id` raises `KeyError("unknown device: <id>")`.
+- `group(site=<site>)` -> a new `DeviceGroup` with the devices of that site (the same `Device` objects, not copies). `site` is keyword-only, so more filters can be added the same way.
+- `len(group)` and `for device in group`.
+- `await group.run(cmd)` -> `dict[str, R | Exception]`:
+  - Runs `device.run(cmd)` on all devices in parallel, independently: a failed device gets its exception as its result, and the others keep running.
+  - Only `Exception` is caught. `asyncio.CancelledError`, `KeyboardInterrupt` and `SystemExit` propagate. Cancelling `group.run()` cancels all devices, and the tasks run inside an `asyncio.TaskGroup`, so none are left running.
+  - `asyncio.gather(..., return_exceptions=True)` is not used: it would also return `CancelledError` / `KeyboardInterrupt` as results, and is typed `R | BaseException`.
+
+Tests check real parallel execution with an `asyncio.Barrier`, which only lets devices through once all have arrived.

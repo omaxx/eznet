@@ -12,6 +12,7 @@ class Device:
     user_name: str | None = None
     user_pass: str | None = None
     root_pass: str | None = None
+    site: str | None = None
 
     ips: dict[int | str, str] = field(init=False)
 
@@ -28,7 +29,11 @@ class Device:
             raise ValueError()
 
     def __str__(self) -> str:
-        return self.name
+        return self.id
+
+    @property
+    def id(self) -> str:
+        return self.name if self.site is None else f"{self.site}.{self.name}"
 
     @cached_property
     def ssh(self) -> SSH:
