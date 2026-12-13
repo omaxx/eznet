@@ -1,0 +1,46 @@
+## show chassis routing-engine | display xml
+```xml
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/24.4R1-S2.9/junos">
+    <route-engine-information xmlns="http://xml.juniper.net/junos/24.4R0/junos-chassis">
+        <route-engine>
+            <slot>0</slot>
+            <mastership-state>master</mastership-state>
+            <mastership-priority>master (default)</mastership-priority>
+            <status>OK</status>
+            <memory-dram-size>963 MB</memory-dram-size>
+            <memory-installed-size>(1024 MB installed)</memory-installed-size>
+            <memory-buffer-utilization>41</memory-buffer-utilization>
+            <cpu-user>1</cpu-user>
+            <cpu-background>0</cpu-background>
+            <cpu-system>3</cpu-system>
+            <cpu-interrupt>0</cpu-interrupt>
+            <cpu-idle>96</cpu-idle>
+            <cpu-user1>1</cpu-user1>
+            <cpu-background1>0</cpu-background1>
+            <cpu-system1>3</cpu-system1>
+            <cpu-interrupt1>0</cpu-interrupt1>
+            <cpu-idle1>97</cpu-idle1>
+            <cpu-user2>1</cpu-user2>
+            <cpu-background2>0</cpu-background2>
+            <cpu-system2>2</cpu-system2>
+            <cpu-interrupt2>0</cpu-interrupt2>
+            <cpu-idle2>97</cpu-idle2>
+            <cpu-user3>1</cpu-user3>
+            <cpu-background3>0</cpu-background3>
+            <cpu-system3>2</cpu-system3>
+            <cpu-interrupt3>0</cpu-interrupt3>
+            <cpu-idle3>97</cpu-idle3>
+            <model>RE-VMX</model>
+            <start-time junos:seconds="1796606179">2026-12-07 01:16:19 UTC</start-time>
+            <up-time junos:seconds="599183">6 days, 22 hours, 26 minutes, 23 seconds</up-time>
+            <last-reboot-reason>Router rebooted after a normal shutdown.</last-reboot-reason>
+            <load-average-one>3.89</load-average-one>
+            <load-average-five>1.74</load-average-five>
+            <load-average-fifteen>1.52</load-average-fifteen>
+        </route-engine>
+    </route-engine-information>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>
+```

@@ -1,0 +1,18 @@
+commands:
+  - name: "interfaces"
+    args: ["terse", "brief", "detail", "extensive", "ge*"]
+sections:
+  - name: "chassis"
+    commands:
+      - name: "alarms"
+      - name: "fpc"
+        args: ["pic-status"]
+      - name: "hardware"
+        args: ["extensive"]
+      - name: "firmware"
+      - name: "routing-engine"
+  - name: "system"
+    commands:
+      - name: "alarms"
+      - name: "information"
+    
