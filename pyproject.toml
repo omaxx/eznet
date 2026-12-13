@@ -22,15 +22,19 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "click>=8.5.1",
     "lxml-stubs>=0.5.1",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "pyyaml>=6.0.4",
     "ruff>=0.17.7",
+    "types-pyyaml>=6.0.12.20261206",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["scripts"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
@@ -39,7 +43,7 @@ filterwarnings = [
 
 [tool.mypy]
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "scripts"]
 
 [tool.ruff]
 line-length = 120

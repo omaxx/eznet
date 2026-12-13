@@ -5,6 +5,7 @@ import codecs
 import ipaddress
 import logging
 import socket
+import warnings
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from enum import Enum, auto
@@ -12,10 +13,13 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING
 
-import asyncssh
-
 from eznet import settings
 from eznet.device.action import action
+
+with warnings.catch_warnings():
+    # asyncssh imports DSA from cryptography >= 51, which warns on import
+    warnings.filterwarnings("ignore", message="DSA is deprecated")
+    import asyncssh
 
 if TYPE_CHECKING:
     from rich.console import Console

@@ -352,3 +352,37 @@ await device.do(get.system.info())
 ```
 
 Tests: `tests/test_jnpr_info.py` -> `tests/test_jnpr_get.py`, 3 new tests for `get.system.info()` and the `run` / `get` module usage.
+
+# Add `scripts/get_outputs.py`
+
+Script outside the package (`scripts/`), to collect real Junos outputs for tests and examples.
+
+```
+uv run python scripts/get_outputs.py -i outputs/commands.yaml -o outputs/ --ip <host> [--user <name>] [--pass [<password>]]
+                                     [--skip | --rewrite | --append]
+```
+
+- **Commands file** (YAML):
+  - `commands`: files in the output folder, `<name>.md`.
+  - `sections`: subfolders, `<section>/<name>.md`.
+  - Each entry runs `show [<section>] <name>`, then `show [<section>] <name> <arg>` for each of `args`.
+- **Output files:** one section per command: `## <command> | display xml`, then the output in an `xml` code block; sections are separated by a blank line.
+- **Options:**
+  - `-i` / `--i` / `--input`: commands file; `-o` / `--output`: output folder; `--ip`: host name or IP address.
+  - `--user`, `--pass`: optional; without them the local user name and SSH keys / agent are used. `--pass` without a value asks for the password, with hidden input.
+  - Existing files: `--rewrite` (default) overwrites, `--skip` keeps the file and doesn't run its commands, `--append` adds sections at the end.
+- **Behaviour:**
+  - One SSH connection for all files, closed at the end, also on errors.
+  - Each command runs as `cli_cmd("<cmd> | display xml")`, so CLI errors are detected.
+  - A failed command prints `FAIL <cmd>: <error>` and the script continues; a file whose commands all failed is not written; exit code 1 if any command failed.
+  - Connection and login errors are printed as a click error, without a traceback.
+
+Functions `build_plan(config)` (YAML -> file -> commands), `render(outputs)` (markdown) and `collect(device, plan, output_dir, mode)` are importable for tests.
+
+## Other changes
+
+- **Dev dependencies:** `click`, `pyyaml`, `types-PyYAML`. Dev-only, since `scripts/` isn't part of the package.
+- **`pyproject.toml`:** mypy checks `scripts/` too; pytest `pythonpath = ["scripts"]`.
+- **`drivers/ssh.py`:** the `DSA is deprecated` warning from asyncssh with cryptography >= 51 is ignored only while `asyncssh` is imported (`warnings.catch_warnings()`), so scripts don't start with warning lines; global warning filters are unchanged.
+
+Tests: `tests/test_get_outputs.py`, 15 tests.
