@@ -21,6 +21,32 @@ Postponed things: features to add, open decisions, known issues and housekeeping
   - `ips` could be `field(init=False, repr=False, compare=False)`.
 - [ ] **`DeviceGroup` filters.** Only `group(site=...)` exists; other filters (e.g. by name or by a predicate) can be added the same way.
 
+## Info storage
+
+Goal: keep data received from `jnpr.get` actions, to display it as tables and compare before/after (e.g. around an upgrade).
+
+Decided: store results in `device.info`, **keyed by action** (function + arguments). `get` actions only fetch and return data; storing is a separate step.
+
+Rejected:
+- **Cache inside `get` actions:** one value per action, so before/after still needs copies elsewhere; hidden state outside the device; tied to one vendor module.
+- **Keyed by result class:** breaks when different actions return the same class (`system.core_dumps()` and `syslog.files()` both return `list[File]`), for partial results (`interfaces.brief(name="ae*")` would overwrite `interfaces()`), for the same action with different arguments, and for `list` / `dict` results.
+- **Fixed container with one field per getter:** every new getter needs a container change; getters with arguments don't fit fields.
+
+- [ ] **Hashable `Action`.** `@action` returns a frozen dataclass `(func, args, kwargs)` instead of a closure: usable as a dict key, with a readable `repr` like `get.interfaces.brief(name='ae*')`. `device.do(...)` keeps working. Actions with unhashable arguments (e.g. `console=Console()`) can't be stored.
+- [ ] **`device.info` store.**
+  - `await device.info.fetch(action)`: do the action, store the result under the action, return it.
+  - `device.info[action] -> R | None`: typed by `Action[R]`.
+  - `device.info.snapshot()`: shallow copy of all entries.
+  - The placeholder `device/info/device.py` (duplicate `Device` class name) is replaced by this.
+- [ ] **Frozen `get` dataclasses** (`@dataclass(frozen=True)`), so stored results and snapshots can't change afterwards.
+- [ ] **Vendor-specific classes stay 1:1 with device output** (lossless, easy to check against real output). Generic tables and diff work on any dataclass via `dataclasses.fields()` / `asdict()`. A vendor-neutral model (or common properties) is added only when cross-vendor comparison is needed.
+- [ ] **Tables:** columns from `dataclasses.fields()`, rows from stored results, for a device or a `DeviceGroup`.
+- [ ] **Diff:** `diff(before, device.info)` compares entries with the same key: dataclasses field by field, `dict` results by key, `list` results by an identifying field (e.g. `File` by path, via a small `key` protocol on info classes).
+- [ ] **Open questions:**
+  - Partial vs full results (`interfaces.brief(...)` vs `interfaces()`) are separate entries; merging is not planned yet.
+  - Only the latest result per key, or a timestamped history.
+- [ ] **Raw output store (later addition):** keep raw `| display xml` output keyed by CLI command, to re-parse after parser fixes and to replay real output in tests (see `## Junos` → tests on real Juniper equipment).
+
 ## SSH
 
 ### Features
