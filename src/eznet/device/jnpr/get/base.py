@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, NoReturn, Self
+from typing import TYPE_CHECKING, ClassVar, NoReturn, Protocol, Self
 
-from eznet.device.jnpr.run import CommandError
+from eznet.device.jnpr.run import CommandError, lxml_cmd
 
 if TYPE_CHECKING:
     from lxml import etree
@@ -13,21 +11,30 @@ if TYPE_CHECKING:
 
 
 class InfoError(CommandError):
-    """Device returned no expected data for an Info class."""
+    """Device returned no expected data for a `get` action."""
 
 
-@dataclass
-class Info(ABC):
+class XmlInfo(Protocol):
+    """Class that knows its command, the expected XML element and how to parse it."""
+
+    CMD: ClassVar[str]  # e.g. "show system information"
+    TAG: ClassVar[str]  # child of <rpc-reply>, e.g. "system-information"
+
     @classmethod
-    @abstractmethod
     def from_xml(cls, xml: etree._Element) -> Self: ...
 
-    @classmethod
-    @abstractmethod
-    async def fetch(cls, device: Device) -> Self: ...
 
-    @classmethod
-    def raise_error(cls, xml: etree._Element) -> NoReturn:
-        if (output := xml.findtext("output")) is not None and (message := output.strip()):
-            raise InfoError(message)
-        raise InfoError(f"{cls.__name__}: unexpected reply")
+def raise_error(cmd: str, xml: etree._Element) -> NoReturn:
+    """Raise `InfoError` with the device message from `<output>`, or `<cmd>: unexpected reply`."""
+    if (output := xml.findtext("output")) is not None and (message := output.strip()):
+        raise InfoError(message)
+    raise InfoError(f"{cmd}: unexpected reply")
+
+
+async def fetch[T: XmlInfo](device: Device, cls: type[T], args: str = "") -> T:
+    """Run `cls.CMD` (with `args`), find `cls.TAG` in the reply and parse it with `cls.from_xml`."""
+    cmd = f"{cls.CMD} {args}".strip()
+    xml = await device.do(lxml_cmd(cmd))
+    if (data := xml.find(cls.TAG)) is not None:
+        return cls.from_xml(data)
+    raise_error(cmd, xml)

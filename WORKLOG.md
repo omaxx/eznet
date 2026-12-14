@@ -386,3 +386,41 @@ Functions `build_plan(config)` (YAML -> file -> commands), `render(outputs)` (ma
 - **`drivers/ssh.py`:** the `DSA is deprecated` warning from asyncssh with cryptography >= 51 is ignored only while `asyncssh` is imported (`warnings.catch_warnings()`), so scripts don't start with warning lines; global warning filters are unchanged.
 
 Tests: `tests/test_get_outputs.py`, 15 tests.
+
+# Add `scripts/generate_info_class.py`; `jnpr.get` classes keep command and XML tag
+
+## `scripts/generate_info_class.py`
+
+Generates a draft `jnpr.get` module from **one** outputs file (`## <command> | display xml` sections, as written by `get_outputs.py`). Workflow: generate -> review the `.py` file (manually or with an LLM) -> adjust it -> adjust rules for next runs.
+
+```
+uv run python scripts/generate_info_class.py outputs/chassis/fpc.md [-o fpc.py] [--rules scripts/generate_info_class.yaml] [--no-format]
+```
+
+- **All sections of the file are merged** into one schema: fields seen in only some outputs (e.g. `fpc` vs `fpc pic-status`) become optional.
+- **Classes and fields, 1:1 with Junos:**
+  - an element with child elements -> `@dataclass(frozen=True)` class with `from_xml`; an element with text only -> field
+  - names: `fpc-information` -> `FpcInformation`, `cpu-1min-avg` -> `cpu_1min_avg`
+- **Repeated elements** (seen more than once under one parent, or listed in rules `repeated`) -> `list`; `dict` if every item has a unique key from rules `keys` (e.g. `fpc: dict[int, Fpc]`, `physical_interface: dict[str, PhysicalInterface]`).
+- **Types:** `int` / `float` if all sample values parse as such, else `str`; an empty marker element -> `bool`; XML attributes -> extra fields (`temperature_celsius`, `up_time_seconds`, `style`).
+- **Optional fields:** every field is `| None = None` (or an empty list / dict), except dict keys, so new hardware with missing elements still parses.
+- **Top-level classes** get `CMD` (first command of the file) and `TAG` (element under `<rpc-reply>`) as `ClassVar`s, plus an `@action` named after the file: `fpc(args="")` -> `fetch(device, FpcInformation, args)`. Several top-level elements in one file get one action each (`<file>_<element>` after the first).
+- **Output** is formatted with `ruff format` (unless `--no-format`).
+
+**Rules file** `scripts/generate_info_class.yaml`: `keys` (dict keys, in order of preference), `repeated`, `ignore_elements` (`cli`), `ignore_attributes` (`xmlnamespace`, `emit`), `types` (overrides by `element` or `element@attribute`). Initial values: `repeated: [route-engine]` (one RE on vMX), `types: {temperature: str}` (vMX returns `Testing`).
+
+**Known limits:** one class per element name within a file; text of elements that also have child elements and attributes of repeated leaf elements are ignored; a missing dict key becomes `""` (or `ValueError` for an `int` key).
+
+Code generated from all 8 files in `outputs/` passes ruff and `mypy --strict`, and parses all their sections.
+
+Tests: `tests/test_generate_info_class.py`, 19 tests, including one test per file in `outputs/` (generate, import, parse all sections), so new samples add tests automatically.
+
+## `jnpr.get`: command, XML tag and parsing in one class
+
+- **Removed:** `Info(ABC)` base class with abstract `from_xml` / `fetch` and `raise_error`: its abstract methods enforced nothing useful (nested classes don't inherit it), and `fetch` duplicated the actions. As a non-frozen dataclass it also prevented frozen subclasses.
+- **Added** (`get/base.py`):
+  - `XmlInfo` `Protocol`: `CMD: ClassVar[str]`, `TAG: ClassVar[str]`, `from_xml(xml) -> Self`. Structural, no inheritance needed.
+  - `fetch(device, cls, args="") -> T`: runs `cls.CMD` (+ `args`), finds `cls.TAG` in the reply, parses it with `cls.from_xml`; typed by `cls`. mypy rejects classes without `CMD` / `TAG` / `from_xml`.
+  - `raise_error(cmd, xml)`: raises `InfoError` with the device message from `<output>`, or `<cmd>: unexpected reply`.
+- **Changed:** `system.SysInfo` renamed to `system.Info`, now `@dataclass(frozen=True)` with `CMD = "show system information"` and `TAG = "system-information"`. `get.system.info()` returns `await fetch(device, Info)`.
+- `get` exports `InfoError`, `XmlInfo`, `fetch`, `raise_error`, `system`.

@@ -38,7 +38,6 @@ Rejected:
   - `device.info[action] -> R | None`: typed by `Action[R]`.
   - `device.info.snapshot()`: shallow copy of all entries.
   - The placeholder `device/info/device.py` (duplicate `Device` class name) is replaced by this.
-- [ ] **Frozen `get` dataclasses** (`@dataclass(frozen=True)`), so stored results and snapshots can't change afterwards.
 - [ ] **Vendor-specific classes stay 1:1 with device output** (lossless, easy to check against real output). Generic tables and diff work on any dataclass via `dataclasses.fields()` / `asdict()`. A vendor-neutral model (or common properties) is added only when cross-vendor comparison is needed.
 - [ ] **Tables:** columns from `dataclasses.fields()`, rows from stored results, for a device or a `DeviceGroup`.
 - [ ] **Diff:** `diff(before, device.info)` compares entries with the same key: dataclasses field by field, `dict` results by key, `list` results by an identifying field (e.g. `File` by path, via a small `key` protocol on info classes).
@@ -94,4 +93,4 @@ Rejected:
 - [ ] **`download_tar` with `re`.** The archive is moved with `file rename re1:<tmp> <tmp>`; check that `file rename` works across REs (`download` uses `file copy`).
 - [ ] **`download_tar` file names.** Removing `*` leaves a double dot: `/var/log/*` -> `var.log..tgz`.
 - [ ] **`download` / `download_tar` details.** `FILE_CMD_TIMEOUT = 300` is fixed for `file copy` / `file rename` / `tar`, and the scp download has no timeout. `tar` errors on stderr are not checked. The default temp folder `/tmp` is often small on Junos; consider `/var/tmp`. If both the download and the cleanup `file delete` fail, the delete error replaces the original one.
-- [ ] **`jnpr.get` classes on real devices.** Check which commands report errors in an `<output>` element (`Info.raise_error`), and whether `show system information` on multi-RE or virtual-chassis systems wraps `<system-information>` in `<multi-routing-engine-results>` (currently reported as `SysInfo: unexpected reply`).
+- [ ] **`jnpr.get` classes on real devices.** Check which commands report errors in an `<output>` element (`get.base.raise_error`), and whether `show system information` on multi-RE or virtual-chassis systems wraps `<system-information>` in `<multi-routing-engine-results>` (currently reported as `show system information: unexpected reply`).

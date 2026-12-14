@@ -1,0 +1,27 @@
+# Rules for scripts/generate_info_class.py.
+# Adjust after reviewing generated code, so the next run on new outputs needs fewer manual fixes.
+
+# Child elements used as dict keys for repeated elements, in order of preference.
+# A repeated element becomes `dict[key, Class]` if every item has the key and its values are unique.
+keys:
+  - name
+  - slot
+  - pic-slot
+
+# Elements that may repeat on other hardware even if samples have only one, e.g. one RE on vMX.
+repeated:
+  - route-engine
+
+# Children of <rpc-reply> that are not data.
+ignore_elements:
+  - cli
+
+# XML attributes to ignore (namespaces are removed like in `lxml_cmd`: `junos:x` -> `x`, `xmlns` -> `xmlnamespace`).
+ignore_attributes:
+  - xmlnamespace
+  - emit
+
+# Field type overrides by element (or `element@attribute`) name: str, int, float, bool.
+# Use when samples look numeric but other hardware may return text, or the other way around.
+types:
+  temperature: str
