@@ -125,3 +125,82 @@ async def test_fetch_unexpected_reply_names_command_with_args(connected: Device,
     fake_connect.outputs["show system information detail | display xml"] = FakeReply(stdout=b"<rpc-reply/>")
     with pytest.raises(InfoError, match=r"^show system information detail: unexpected reply$"):
         await get.fetch(connected, Info, "detail")
+
+
+ALARMS_CMD = "show system alarms | display xml"
+
+ALARMS = b"""<rpc-reply xmlns:junos="http://xml.juniper.net/junos/24.4R1-S2.9/junos">
+    <alarm-information xmlns="http://xml.juniper.net/junos/24.4R0/junos-alarm">
+        <alarm-summary>
+            <active-alarm-count>2</active-alarm-count>
+        </alarm-summary>
+        <alarm-detail>
+            <alarm-time junos:seconds="1797141652">
+                2026-12-13 06:00:52 UTC
+            </alarm-time>
+            <alarm-class>Minor</alarm-class>
+            <alarm-description>L2 and L3 Filters(250) usage requires a license</alarm-description>
+            <alarm-short-description>L2 and L3 Filters</alarm-short-description>
+            <alarm-type>System</alarm-type>
+        </alarm-detail>
+        <alarm-detail>
+            <alarm-time junos:seconds="1796606287">
+                2026-12-07 01:18:07 UTC
+            </alarm-time>
+            <alarm-class>Minor</alarm-class>
+            <alarm-description>Rescue configuration is not set</alarm-description>
+            <alarm-short-description>no-rescue</alarm-short-description>
+            <alarm-type>Configuration</alarm-type>
+        </alarm-detail>
+    </alarm-information>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>
+"""
+
+NO_ALARMS = b"""<rpc-reply xmlns:junos="http://xml.juniper.net/junos/24.4R1-S2.9/junos">
+    <alarm-information xmlns="http://xml.juniper.net/junos/24.4R0/junos-alarm">
+        <alarm-summary>
+            <no-active-alarms/>
+        </alarm-summary>
+    </alarm-information>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>
+"""
+
+
+def test_system_alarms_constants() -> None:
+    assert get.system.Alarms.CMD == "show system alarms"
+    assert get.system.Alarms.TAG == "alarm-information"
+
+
+async def test_system_alarms(connected: Device, fake_connect: FakeConnect) -> None:
+    fake_connect.outputs[ALARMS_CMD] = FakeReply(stdout=ALARMS)
+    alarms = await connected.do(get.system.alarms())
+    assert alarms.alarm_summary == get.alarms.AlarmSummary(active_alarm_count=2, no_active_alarms=False)
+    assert len(alarms.alarm_detail) == 2
+    assert alarms.alarm_detail[0] == get.alarms.AlarmDetail(
+        alarm_time="2026-12-13 06:00:52 UTC",
+        alarm_time_seconds=1797141652,
+        alarm_class="Minor",
+        alarm_description="L2 and L3 Filters(250) usage requires a license",
+        alarm_short_description="L2 and L3 Filters",
+        alarm_type="System",
+    )
+    assert [a.alarm_short_description for a in alarms.alarm_detail] == ["L2 and L3 Filters", "no-rescue"]
+
+
+async def test_system_no_alarms(connected: Device, fake_connect: FakeConnect) -> None:
+    fake_connect.outputs[ALARMS_CMD] = FakeReply(stdout=NO_ALARMS)
+    alarms = await connected.do(get.system.alarms())
+    assert alarms.alarm_summary == get.alarms.AlarmSummary(active_alarm_count=None, no_active_alarms=True)
+    assert alarms.alarm_detail == []
+
+
+async def test_system_alarms_unexpected_reply(connected: Device, fake_connect: FakeConnect) -> None:
+    fake_connect.outputs[ALARMS_CMD] = FakeReply(stdout=b"<rpc-reply><cli/></rpc-reply>")
+    with pytest.raises(InfoError, match=r"^show system alarms: unexpected reply$"):
+        await connected.do(get.system.alarms())

@@ -11,6 +11,11 @@ keys:
 # Elements that may repeat on other hardware even if samples have only one, e.g. one RE on vMX.
 repeated:
   - route-engine
+  - alarm-detail
+  - chassis-module
+  - chassis-sub-module
+  - chassis-sub-sub-module
+  - pic
 
 # Children of <rpc-reply> that are not data.
 ignore_elements:

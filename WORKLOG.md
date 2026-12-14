@@ -424,3 +424,45 @@ Tests: `tests/test_generate_info_class.py`, 19 tests, including one test per fil
   - `raise_error(cmd, xml)`: raises `InfoError` with the device message from `<output>`, or `<cmd>: unexpected reply`.
 - **Changed:** `system.SysInfo` renamed to `system.Info`, now `@dataclass(frozen=True)` with `CMD = "show system information"` and `TAG = "system-information"`. `get.system.info()` returns `await fetch(device, Info)`.
 - `get` exports `InfoError`, `XmlInfo`, `fetch`, `raise_error`, `system`.
+
+# Add `get.system.alarms()`, `get.chassis.*`, shared alarm classes and `scripts/get_info.py`
+
+All classes generated with `scripts/generate_info_class.py` from `outputs/`, then reviewed. Naming rule: a top-level class is named after its action (`info()` -> `Info`, `fpc()` -> `Fpc`) and is used through its module (`get.system.Info`, `get.chassis.Fpc`).
+
+## `get.alarms` (shared) and `get.system.alarms()`
+
+- `get/alarms.py`: `AlarmInformation` (`TAG = "alarm-information"`, no `CMD`), `AlarmSummary` (`active_alarm_count`, `no_active_alarms`), `AlarmDetail` (`alarm_time`, `alarm_time_seconds`, `alarm_class`, `alarm_description`, `alarm_short_description`, `alarm_type`). Shared by `show system alarms` and `show chassis alarms`.
+- `system.Alarms(AlarmInformation)` with `CMD = "show system alarms"`; action `get.system.alarms(args="")`.
+- **Review changes:** `AlarmInformation` (generated top-level name) renamed to `Alarms` for the subclasses; `no_active_alarms: bool` added by hand (not in the `system/alarms.md` sample, which has 2 alarms; seen in `chassis/alarms.md`).
+
+## `get.chassis`
+
+| Action | Returns | Structure |
+|---|---|---|
+| `alarms()` | `Alarms` | `AlarmInformation` subclass, `CMD = "show chassis alarms"` |
+| `firmware()` | `Firmware` | `chassis: FirmwareChassis` -> `chassis_module: dict[str, FirmwareModule]` -> `firmware: list[FirmwareVersion]` |
+| `fpc(args="")` | `Fpc` | `fpc: dict[int, FpcSlot]` -> `pic: dict[int, Pic]` |
+| `hardware()` | `Hardware` | `chassis: Chassis` -> `chassis_module` -> `chassis_sub_module` -> `chassis_sub_sub_module` (dicts by name) |
+| `routing_engine()` | `RoutingEngine` | `route_engine: dict[int, RoutingEngineSlot]` |
+
+**Review changes:**
+- Top-level classes named after actions: `FirmwareInformation` -> `Firmware`, `FpcInformation` -> `Fpc`, `ChassisInventory` -> `Hardware`, `RouteEngineInformation` -> `RoutingEngine`.
+- Renamed to avoid clashes in one module: firmware's `Chassis` / `ChassisModule` -> `FirmwareChassis` / `FirmwareModule` (same element names as in hardware, different fields); item classes `Firmware` -> `FirmwareVersion`, `Fpc` -> `FpcSlot`, `RouteEngine` -> `RoutingEngineSlot`.
+
+## Generator rules
+
+`scripts/generate_info_class.yaml` -> `repeated`: added `alarm-detail`, `chassis-module`, `chassis-sub-module`, `chassis-sub-sub-module`, `pic` (seen once in some vMX samples, repeated on real hardware).
+
+## `scripts/get_info.py`
+
+```
+uv run python scripts/get_info.py --ip <host> [--user <name>] [--pass [<password>]] <module.action> [<args>...]
+```
+
+- `INFO` is a `jnpr.get` action as `<module>.<action>` (`system.info`, `chassis.fpc`); only `@action` functions defined in that module are accepted (not imported helpers like `fetch`, classes or private names).
+- `ARGS` (optional, several words) are joined and passed as `args`; actions without an `args` parameter reject them before connecting.
+- Connects, runs the action, disconnects (also on errors), prints the result with rich `Console().print()`.
+- `--pass` without a value asks for the password; it takes the next word as its value, so it goes last or before another option.
+- Device, connection and login errors -> click error, exit code 1; invalid action or args -> exit code 2.
+
+Tests: `tests/test_get_info.py` (14), `tests/test_jnpr_get_chassis.py` (10, with the real files from `outputs/chassis/`), 4 new alarm tests in `tests/test_jnpr_get.py`.

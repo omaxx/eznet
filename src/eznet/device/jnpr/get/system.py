@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, ClassVar, Self
 
 from eznet.device.action import action
 
+from .alarms import AlarmInformation
 from .base import fetch
 
 if TYPE_CHECKING:
@@ -38,3 +39,12 @@ class Info:
 @action
 async def info(device: Device) -> Info:
     return await fetch(device, Info)
+
+
+class Alarms(AlarmInformation):
+    CMD: ClassVar[str] = "show system alarms"
+
+
+@action
+async def alarms(device: Device, args: str = "") -> Alarms:
+    return await fetch(device, Alarms, args)
