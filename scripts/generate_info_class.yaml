@@ -7,6 +7,7 @@ keys:
   - name
   - slot
   - pic-slot
+  - address-family-name
 
 # Elements that may repeat on other hardware even if samples have only one, e.g. one RE on vMX.
 repeated:

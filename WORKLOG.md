@@ -466,3 +466,41 @@ uv run python scripts/get_info.py --ip <host> [--user <name>] [--pass [<password
 - Device, connection and login errors -> click error, exit code 1; invalid action or args -> exit code 2.
 
 Tests: `tests/test_get_info.py` (14), `tests/test_jnpr_get_chassis.py` (10, with the real files from `outputs/chassis/`), 4 new alarm tests in `tests/test_jnpr_get.py`.
+
+# Add `get.interfaces`
+
+Generated with `scripts/generate_info_class.py` from `outputs/interfaces.md` (all six sections: `show interfaces`, `terse`, `brief`, `detail`, `extensive`, `ge*`), then reviewed.
+
+## Actions
+
+| Action | Command |
+|---|---|
+| `info(name=None)` | `show interfaces [<name>]` |
+| `terse(name=None)` | `show interfaces terse [<name>]` |
+| `brief(name=None)` | `show interfaces brief [<name>]` |
+| `detail(name=None)` | `show interfaces detail [<name>]` |
+| `extensive(name=None)` | `show interfaces extensive [<name>]` |
+
+- `name` filters interfaces, e.g. `ge*`, `ae0`, `lo0`.
+- All actions return `get.interfaces.Info`: all levels were merged into one schema, so each level fills its subset of fields and leaves the rest empty (e.g. `input_error_list` only with `extensive`).
+
+## Classes
+
+36 frozen dataclasses, 1:1 with Junos XML: `Info` -> `physical_interface: dict[str, PhysicalInterface]` -> `logical_interface: dict[str, LogicalInterface]` -> `address_family: dict[str, AddressFamily]` -> `interface_address: list[InterfaceAddress]`, plus statistics, flags (`bool` fields), CoS and error-counter classes.
+
+Types inferred from the samples: e.g. `mtu` is `str` (values include `Unlimited`, `Not-Applicable`), counters and indexes are `int`.
+
+**Review changes:**
+- `InterfaceInformation` renamed to `Info` (as `system.Info`).
+- Generated `interfaces(args)` action replaced by one action per level with a `name` filter; they share a private `_fetch(device, level, name)`.
+
+## Generator rules
+
+`keys`: added `address-family-name`, so address families are a dict: `unit.address_family["inet"]`.
+
+## `scripts/get_info.py`
+
+- `ARGS` are passed to the first parameter of the action (`args`, `name`, ...) instead of only to `args`: `get_info.py --ip r1 interfaces.terse "ge*"`.
+- Actions without parameters still reject `ARGS`; the check skips `device`, because `inspect.signature` follows `functools.wraps` to the original function.
+
+Tests: `tests/test_jnpr_get_interfaces.py` (18, with the real outputs), 1 new test in `tests/test_get_info.py`.

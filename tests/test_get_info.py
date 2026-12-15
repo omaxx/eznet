@@ -83,3 +83,12 @@ def test_connection_error(fake_connect: FakeConnect) -> None:
     result = CliRunner().invoke(main, ["--ip", "10.0.0.9", "system.info"])
     assert result.exit_code == 1
     assert "ConnectionRefusedError: refused" in result.output
+
+
+def test_args_passed_as_name(fake_connect: FakeConnect) -> None:
+    fake_connect.outputs["show interfaces terse ge* | display xml"] = FakeReply(
+        stdout=b"<rpc-reply><interface-information/></rpc-reply>"
+    )
+    result = CliRunner().invoke(main, ["--ip", "10.0.0.9", "interfaces.terse", "ge*"])
+    assert result.exit_code == 0, result.output
+    assert fake_connect.conns["10.0.0.9"].commands == ["show interfaces terse ge* | display xml"]

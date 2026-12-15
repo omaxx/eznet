@@ -6,6 +6,7 @@ Usage:
 Examples:
     get_info.py --ip r1 --user admin system.info
     get_info.py --ip r1 --user admin system.alarms
+    get_info.py --ip r1 --user admin interfaces.terse "ge*"
     get_info.py system.info --ip r1 --user admin --pass      # asks for the password
 
 `--pass` without a value takes the next word as its value, so put it last (or before another option).
@@ -53,11 +54,13 @@ def find_action(name: str) -> Callable[..., Action[Any]]:
 
 
 def make_action(target: Callable[..., Action[Any]], args: tuple[str, ...]) -> Action[Any]:
+    """ARGS are joined and passed as the first parameter of the action (`args`, `name`, ...)."""
     if not args:
         return target()
-    if "args" not in inspect.signature(target).parameters:
+    # the signature follows `functools.wraps` to the original function: skip its `device` parameter
+    if len(inspect.signature(target).parameters) < 2:
         raise click.BadParameter(f"{target.__name__}() takes no args: {' '.join(args)}", param_hint="ARGS")
-    return target(args=" ".join(args))
+    return target(" ".join(args))
 
 
 async def get(device: Device, action: Action[Any]) -> Any:
