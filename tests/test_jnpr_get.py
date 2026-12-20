@@ -10,7 +10,7 @@ from eznet.device import Device
 from eznet.device.action import FetchAction
 from eznet.device.jnpr import CommandError, get, run
 from eznet.device.jnpr.get import FactError
-from eznet.device.jnpr.get.base import Fact, TextFact, XmlFact, fetch
+from eznet.device.jnpr.get.base import Fact, TextFact, XmlFact
 from eznet.device.jnpr.get.system import Info
 
 CMD = "show system information | display xml"
@@ -118,17 +118,32 @@ def test_system_info_constants() -> None:
     assert [f.name for f in dataclasses.fields(Info)] == ["hostname", "sw_family", "sw_version", "hw_model", "hw_sn"]
 
 
-async def test_fetch_with_args(connected: Device, fake_connect: FakeConnect) -> None:
-    fake_connect.outputs["show system information detail | display xml"] = FakeReply(stdout=SYSTEM_INFORMATION)
-    info = await fetch(connected, Info, "show system information detail | display xml")
-    assert info.hostname == "r1"
-    assert fake_connect.conns["10.0.0.1"].commands == ["show system information detail | display xml"]
+async def test_fact_fetch_with_args(connected: Device, fake_connect: FakeConnect) -> None:
+    fake_connect.outputs["show chassis fpc pic-status | display xml"] = FakeReply(
+        stdout=b"<rpc-reply><fpc-information><fpc><slot>0</slot></fpc></fpc-information></rpc-reply>"
+    )
+    fpc = await get.chassis.Fpc.fetch(connected, pic_status=True)
+    assert list(fpc.fpc) == [0]
+    assert fake_connect.conns["10.0.0.1"].commands == ["show chassis fpc pic-status | display xml"]
 
 
-async def test_fetch_unexpected_reply_names_command_with_args(connected: Device, fake_connect: FakeConnect) -> None:
-    fake_connect.outputs["show system information detail | display xml"] = FakeReply(stdout=b"<rpc-reply/>")
-    with pytest.raises(FactError, match=r"^show system information detail \| display xml: unexpected reply$"):
-        await fetch(connected, Info, "show system information detail | display xml")
+async def test_fact_fetch_unexpected_reply_names_full_command(connected: Device, fake_connect: FakeConnect) -> None:
+    fake_connect.outputs["show chassis fpc pic-status | display xml"] = FakeReply(stdout=b"<rpc-reply/>")
+    with pytest.raises(FactError, match=r"^show chassis fpc pic-status \| display xml: unexpected reply$"):
+        await get.chassis.Fpc.fetch(connected, pic_status=True)
+
+
+async def test_fact_fetch_builds_command_from_arguments_only(connected: Device, fake_connect: FakeConnect) -> None:
+    with pytest.raises(TypeError):
+        await Info.fetch(connected, "show system information | save /var/tmp/x")  # Info._cmd() takes no arguments
+    with pytest.raises(ValueError, match="invalid interface name"):
+        await get.interfaces.Info.fetch(connected, "terse", "ge* | save /var/tmp/x")
+    assert fake_connect.conns["10.0.0.1"].commands == []
+
+
+async def test_fact_fetch_direct(connected: Device, fake_connect: FakeConnect) -> None:
+    fake_connect.outputs[CMD] = FakeReply(stdout=SYSTEM_INFORMATION)
+    assert (await Info.fetch(connected)) == (await connected.do(get.system.info()))
 
 
 ALARMS_CMD = "show system alarms | display xml"
@@ -305,7 +320,7 @@ class Version(TextFact):
 
 async def test_text_fact_fetch(connected: Device, fake_connect: FakeConnect) -> None:
     fake_connect.outputs["show version"] = FakeReply(stdout=b"Hostname: r1\nModel: mx960\nJunos: 23.4R1\n")
-    version = await fetch(connected, Version)
+    version = await Version.fetch(connected)
     assert version == Version(hostname="r1", junos="23.4R1")
     assert fake_connect.conns["10.0.0.1"].commands == ["show version"]  # no `| display xml`
 
@@ -313,13 +328,13 @@ async def test_text_fact_fetch(connected: Device, fake_connect: FakeConnect) -> 
 async def test_text_fact_unexpected_reply(connected: Device, fake_connect: FakeConnect) -> None:
     fake_connect.outputs["show version"] = FakeReply(stdout=b"nothing useful\n")
     with pytest.raises(FactError, match="show version: unexpected reply"):
-        await fetch(connected, Version)
+        await Version.fetch(connected)
 
 
 async def test_text_fact_cli_error(connected: Device, fake_connect: FakeConnect) -> None:
     fake_connect.outputs["show version"] = FakeReply(stdout=b"show version\nerror: permission denied\n")
     with pytest.raises(CommandError, match="permission denied"):
-        await fetch(connected, Version)
+        await Version.fetch(connected)
 
 
 def test_xml_fact_parse_without_device() -> None:

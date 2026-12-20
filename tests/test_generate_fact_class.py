@@ -187,7 +187,7 @@ def test_top_level_class_is_fact(widgets: tuple[ModuleType, str]) -> None:
     assert module.Widget.__bases__ == (object,)  # nested classes: plain dataclasses
     assert "def fetch" not in code
     assert "@fetch_action\n" in code
-    assert "return await fetch(device, WidgetInformation, WidgetInformation.cmd(variant))" in code
+    assert "return await WidgetInformation.fetch(device, variant)" in code
     assert "args" not in code  # no free-form command arguments
 
 

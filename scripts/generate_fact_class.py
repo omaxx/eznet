@@ -269,10 +269,10 @@ class Generator:
             name = action_name if index == 0 else f"{action_name}_{field_name(root)}"
             if variants:
                 signature = f"async def {name}(device: Device, variant: {variant_type} = None) -> {cls}:"
-                body = f"    return await fetch(device, {cls}, {cls}.cmd(variant))"
+                body = f"    return await {cls}.fetch(device, variant)"
             else:
                 signature = f"async def {name}(device: Device) -> {cls}:"
-                body = f"    return await fetch(device, {cls})"
+                body = f"    return await {cls}.fetch(device)"
             actions.append("\n".join(["@fetch_action", signature, body]))
         typing_names = ", ".join(["TYPE_CHECKING", "ClassVar", *(["Literal"] if variants else []), "Self"])
         header = [
@@ -289,7 +289,7 @@ class Generator:
             f"from typing import {typing_names}",
             "",
             "from eznet.device.action import fetch_action",
-            "from eznet.device.jnpr.get.base import XmlFact, fetch",
+            "from eznet.device.jnpr.get.base import XmlFact",
             "",
             "if TYPE_CHECKING:",
             "    from lxml import etree",

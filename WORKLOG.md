@@ -586,3 +586,14 @@ Reason: "info" is already used by `get.<module>.info()` actions and `Info` class
 **Trade-off:** `XmlFact.cmd(*args, **kwargs)` forwards arguments to `_cmd`, so mypy doesn't check arguments passed to `cmd()`; public calls are still checked by the action signatures and `@fetch_action` at run time, and values by `_cmd`.
 
 Tests: 8 new (`TextFact` fetch / unexpected reply / CLI error with a test `Version` fact, `CMD` / `TAG` checks per base, abstract parsers, parsing without a device, XML parse error); existing tests updated for the full commands in `cmd()` and error messages.
+
+# Move `fetch` into `Fact`
+
+- **Changed:** the module-level `fetch(device, cls, cmd=None)` in `get/base.py` became a classmethod: `Fact.fetch(device, *args, **kwargs) -> Self`.
+  - Builds the command with `cls.cmd(*args, **kwargs)` (`XmlFact`: `_cmd(...)` + ` | display xml`), runs it with `cli_cmd` (CLI errors -> `CommandError`), parses the output with `cls.parse`.
+  - No raw command parameter: the command is always built and validated by the class. `system.Info.fetch(device, "... | save ...")` -> `TypeError` (`_cmd()` takes no arguments); `interfaces.Info.fetch(device, "terse", "ge* | save ...")` -> `ValueError`; nothing is sent.
+  - Works for `XmlFact` and `TextFact`.
+- **Changed:** fetch actions are one line: `return await Fpc.fetch(device, pic_status=pic_status)`, `return await Info.fetch(device, "terse", name)`. The generator emits `Cls.fetch(device)` / `Cls.fetch(device, variant)`.
+- Two ways to get a fact: the fetch action (`device.do(get.chassis.fpc(pic_status=True))`: works with `do()`, groups and the planned store; arguments type-checked at run time) and the direct classmethod (`await chassis.Fpc.fetch(device, pic_status=True)`), like `ssh.run(...)` next to `device.ssh.run(...)`.
+
+Tests: fetching with arguments and the full command in error messages, command built from arguments only (`TypeError` / `ValueError`, nothing sent), direct `fetch` equal to the fetch action.

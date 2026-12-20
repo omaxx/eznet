@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, Literal, Self, get_args
 
 from eznet.device.action import fetch_action
-from eznet.device.jnpr.get.base import XmlFact, fetch
+from eznet.device.jnpr.get.base import XmlFact
 
 if TYPE_CHECKING:
     from lxml import etree
@@ -988,28 +988,28 @@ class CosQueueConfiguration:
 @fetch_action
 async def info(device: Device, name: str | None = None) -> Info:
     """`show interfaces [<name>]`"""
-    return await fetch(device, Info, Info.cmd(None, name))
+    return await Info.fetch(device, None, name)
 
 
 @fetch_action
 async def terse(device: Device, name: str | None = None) -> Info:
     """`show interfaces terse [<name>]`"""
-    return await fetch(device, Info, Info.cmd("terse", name))
+    return await Info.fetch(device, "terse", name)
 
 
 @fetch_action
 async def brief(device: Device, name: str | None = None) -> Info:
     """`show interfaces brief [<name>]`"""
-    return await fetch(device, Info, Info.cmd("brief", name))
+    return await Info.fetch(device, "brief", name)
 
 
 @fetch_action
 async def detail(device: Device, name: str | None = None) -> Info:
     """`show interfaces detail [<name>]`"""
-    return await fetch(device, Info, Info.cmd("detail", name))
+    return await Info.fetch(device, "detail", name)
 
 
 @fetch_action
 async def extensive(device: Device, name: str | None = None) -> Info:
     """`show interfaces extensive [<name>]`"""
-    return await fetch(device, Info, Info.cmd("extensive", name))
+    return await Info.fetch(device, "extensive", name)

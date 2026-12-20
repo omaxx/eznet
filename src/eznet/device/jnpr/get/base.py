@@ -25,7 +25,8 @@ class Fact(ABC):
     - `cmd()`: the full command to run; returns `CMD`. Facts whose command takes arguments override it, adding only
       arguments with defaults, so `cmd()` without arguments always gives a valid command (`XmlFact`: override
       `_cmd` instead).
-    - `parse(cmd, output)` turns raw output into the fact.
+    - `parse(cmd, output)` turns raw output into the fact (works without a device, e.g. on saved output).
+    - `fetch(device, ...)`: run `cmd(...)` on the device and `parse` the output.
 
     Output formats: `XmlFact` (`| display xml`), `TextFact` (plain text). Shared bases without a command use
     `abstract=True`.
@@ -49,6 +50,18 @@ class Fact(ABC):
     @abstractmethod
     def parse(cls, cmd: str, output: str) -> Self:
         """Raw command output -> fact; raises `FactError` if the output is not as expected."""
+
+    @classmethod
+    async def fetch(cls, device: Device, *args: Any, **kwargs: Any) -> Self:
+        """Run `cls.cmd(*args, **kwargs)` on `device` and parse the output with `cls.parse`.
+
+        The command is always built by the class from its arguments; CLI errors raise `CommandError` (`cli_cmd`).
+        Public fetch actions (`get.chassis.fpc(...)`) use it; it can also be used directly:
+        `await chassis.Fpc.fetch(device, pic_status=True)`.
+        """
+        cmd = cls.cmd(*args, **kwargs)
+        output = await device.do(cli_cmd(cmd))
+        return cls.parse(cmd, output)
 
 
 class XmlFact(Fact, abstract=True):
@@ -103,14 +116,3 @@ def raise_error(cmd: str, xml: etree._Element) -> NoReturn:
     if (output := xml.findtext("output")) is not None and (message := output.strip()):
         raise FactError(message)
     raise FactError(f"{cmd}: unexpected reply")
-
-
-async def fetch[T: Fact](device: Device, cls: type[T], cmd: str | None = None) -> T:
-    """Run `cmd` (default `cls.cmd()`) and parse the output with `cls.parse`.
-
-    Internal to `jnpr.get`: `cmd` is built by the class (`cls.cmd(...)`) from arguments already checked by
-    `@fetch_action`; public `get` actions never pass user text here. CLI errors raise `CommandError` (`cli_cmd`).
-    """
-    cmd = cmd or cls.cmd()
-    output = await device.do(cli_cmd(cmd))
-    return cls.parse(cmd, output)

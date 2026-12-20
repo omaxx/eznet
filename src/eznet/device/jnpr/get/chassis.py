@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, ClassVar, Self
 from eznet.device.action import fetch_action
 
 from .alarms import AlarmInformation
-from .base import XmlFact, fetch
+from .base import XmlFact
 
 if TYPE_CHECKING:
     from lxml import etree
@@ -31,7 +31,7 @@ class Alarms(AlarmInformation):
 
 @fetch_action
 async def alarms(device: Device) -> Alarms:
-    return await fetch(device, Alarms)
+    return await Alarms.fetch(device)
 
 
 # `show chassis firmware`
@@ -94,7 +94,7 @@ class FirmwareVersion:
 
 @fetch_action
 async def firmware(device: Device) -> Firmware:
-    return await fetch(device, Firmware)
+    return await Firmware.fetch(device)
 
 
 # `show chassis fpc`
@@ -177,7 +177,7 @@ class Pic:
 @fetch_action
 async def fpc(device: Device, pic_status: bool = False) -> Fpc:
     """`show chassis fpc [pic-status]`"""
-    return await fetch(device, Fpc, Fpc.cmd(pic_status=pic_status))
+    return await Fpc.fetch(device, pic_status=pic_status)
 
 
 # `show chassis hardware`
@@ -287,7 +287,7 @@ class ChassisSubSubModule:
 @fetch_action
 async def hardware(device: Device, extensive: bool = False) -> Hardware:
     """`show chassis hardware [extensive]`"""
-    return await fetch(device, Hardware, Hardware.cmd(extensive=extensive))
+    return await Hardware.fetch(device, extensive=extensive)
 
 
 # `show chassis routing-engine`
@@ -396,4 +396,4 @@ class RoutingEngineSlot:
 
 @fetch_action
 async def routing_engine(device: Device) -> RoutingEngine:
-    return await fetch(device, RoutingEngine)
+    return await RoutingEngine.fetch(device)

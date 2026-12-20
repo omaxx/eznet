@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, ClassVar, Self
 from eznet.device.action import fetch_action
 
 from .alarms import AlarmInformation
-from .base import XmlFact, fetch
+from .base import XmlFact
 
 if TYPE_CHECKING:
     from lxml import etree
@@ -38,7 +38,7 @@ class Info(XmlFact):
 
 @fetch_action
 async def info(device: Device) -> Info:
-    return await fetch(device, Info)
+    return await Info.fetch(device)
 
 
 class Alarms(AlarmInformation):
@@ -47,4 +47,4 @@ class Alarms(AlarmInformation):
 
 @fetch_action
 async def alarms(device: Device) -> Alarms:
-    return await fetch(device, Alarms)
+    return await Alarms.fetch(device)
