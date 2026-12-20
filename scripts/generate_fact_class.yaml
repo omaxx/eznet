@@ -1,4 +1,4 @@
-# Rules for scripts/generate_info_class.py.
+# Rules for scripts/generate_fact_class.py.
 # Adjust after reviewing generated code, so the next run on new outputs needs fewer manual fixes.
 
 # Child elements used as dict keys for repeated elements, in order of preference.

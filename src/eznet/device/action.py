@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 type Action[R] = Callable[[Device], Awaitable[R]]
 
-# Types allowed for arguments of info actions: simple, hashable, safe to put into a device command.
+# Types allowed for arguments of fetch actions: simple, hashable, safe to put into a device command.
 SIMPLE_TYPES: tuple[type, ...] = (str, int, float, bool)
 
 
@@ -33,8 +33,9 @@ def action[**P, R](func: Callable[Concatenate[Device, P], Awaitable[R]]) -> Call
 
 
 @dataclasses.dataclass(frozen=True)
-class InfoAction[R]:
-    """Action returning info: hashable (usable as a key to store results), arguments normalized and type checked.
+class FetchAction[R]:
+    """Action returning a dataclass kept for further processing (a fact): hashable (usable as a key to store
+    results), arguments normalized and type checked.
 
     `get.interfaces.terse("ge*")` == `get.interfaces.terse(name="ge*")`; repr: `get.interfaces.terse(name='ge*')`.
     """
@@ -51,8 +52,8 @@ class InfoAction[R]:
         return f"{module}.{self.func.__name__}({args})"
 
 
-def info_action[**P, R](func: Callable[Concatenate[Device, P], Awaitable[R]]) -> Callable[P, InfoAction[R]]:
-    """Like `action`, but returns an `InfoAction`.
+def fetch_action[**P, R](func: Callable[Concatenate[Device, P], Awaitable[R]]) -> Callable[P, FetchAction[R]]:
+    """Like `action`, but returns a `FetchAction`.
 
     Arguments are fixed (no `*args` / `**kwargs`), of simple types only (str, int, float, bool, None, Literal and
     unions of them), and checked at run time: wrong type -> `TypeError`, wrong value (e.g. not in `Literal`) ->
@@ -63,25 +64,25 @@ def info_action[**P, R](func: Callable[Concatenate[Device, P], Awaitable[R]]) ->
     annotations = _param_annotations(func, params)
 
     @functools.wraps(func)
-    def wrapper(*args: P.args, **kwargs: P.kwargs) -> InfoAction[R]:
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> FetchAction[R]:
         bound = signature.bind(None, *args, **kwargs)
         bound.apply_defaults()
         values = list(bound.arguments.items())[1:]
         for name, value in values:
             _check_value(func, name, value, annotations[name])
-        return InfoAction(func, tuple(values))
+        return FetchAction(func, tuple(values))
 
     return wrapper
 
 
 def _param_annotations(func: Callable[..., Any], params: list[inspect.Parameter]) -> dict[str, Any]:
-    from eznet.device import Device  # annotations of info actions refer to Device
+    from eznet.device import Device  # annotations of fetch actions refer to Device
 
     for param in params:
         if param.kind not in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY):
-            raise TypeError(f"{func.__qualname__}: info action arguments must be fixed: {param}")
+            raise TypeError(f"{func.__qualname__}: fetch action arguments must be fixed: {param}")
         if param.annotation is inspect.Parameter.empty:
-            raise TypeError(f"{func.__qualname__}: info action argument without type: {param.name}")
+            raise TypeError(f"{func.__qualname__}: fetch action argument without type: {param.name}")
     hints = inspect.get_annotations(func, globals={**func.__globals__, "Device": Device}, eval_str=True)
     for param in params:
         for member in _members(hints[param.name]):
@@ -105,7 +106,7 @@ def _check_supported(func: Callable[..., Any], name: str, member: Any) -> None:
         return
     raise TypeError(
         f"{func.__qualname__}: argument {name!r}: unsupported type {member!r} "
-        "(info actions accept str, int, float, bool, None, Literal)"
+        "(fetch actions accept str, int, float, bool, None, Literal)"
     )
 
 

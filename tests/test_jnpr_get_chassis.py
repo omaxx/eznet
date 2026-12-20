@@ -5,12 +5,12 @@ from typing import Any
 
 import pytest
 from fakes import FakeConnect, FakeReply
-from generate_info_class import parse_sections
+from generate_fact_class import parse_sections
 
 from eznet.device import Device
 from eznet.device.jnpr import CommandError, get
-from eznet.device.jnpr.get import InfoError, alarms, chassis
-from eznet.device.jnpr.get.base import XmlInfo
+from eznet.device.jnpr.get import FactError, alarms, chassis
+from eznet.device.jnpr.get.base import XmlFact
 
 OUTPUTS = Path(__file__).parent.parent / "outputs" / "chassis"
 
@@ -34,7 +34,7 @@ async def connected(device: Device, fake_connect: FakeConnect) -> Device:
         (chassis.RoutingEngine, "show chassis routing-engine", "route-engine-information"),
     ],
 )
-def test_constants(cls: type[XmlInfo], cmd: str, tag: str) -> None:
+def test_constants(cls: type[XmlFact], cmd: str, tag: str) -> None:
     assert cmd == cls.CMD
     assert tag == cls.TAG
 
@@ -109,7 +109,7 @@ async def test_routing_engine(connected: Device) -> None:
 
 async def test_unexpected_reply(connected: Device, fake_connect: FakeConnect) -> None:
     fake_connect.outputs["show chassis fpc | display xml"] = FakeReply(stdout=b"<rpc-reply><cli/></rpc-reply>")
-    with pytest.raises(InfoError, match=r"^show chassis fpc: unexpected reply$"):
+    with pytest.raises(FactError, match=r"^show chassis fpc \| display xml: unexpected reply$"):
         await connected.do(chassis.fpc())
 
 

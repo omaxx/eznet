@@ -1,4 +1,4 @@
 from . import alarms, chassis, interfaces, system
-from .base import InfoError
+from .base import FactError
 
-__all__ = ["InfoError", "alarms", "chassis", "interfaces", "system"]
+__all__ = ["FactError", "alarms", "chassis", "interfaces", "system"]

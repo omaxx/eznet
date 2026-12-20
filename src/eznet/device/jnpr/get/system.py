@@ -3,10 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, Self
 
-from eznet.device.action import info_action
+from eznet.device.action import fetch_action
 
 from .alarms import AlarmInformation
-from .base import XmlInfo, fetch
+from .base import XmlFact, fetch
 
 if TYPE_CHECKING:
     from lxml import etree
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class Info(XmlInfo):
+class Info(XmlFact):
     CMD: ClassVar[str] = "show system information"
     TAG: ClassVar[str] = "system-information"
 
@@ -36,7 +36,7 @@ class Info(XmlInfo):
         )
 
 
-@info_action
+@fetch_action
 async def info(device: Device) -> Info:
     return await fetch(device, Info)
 
@@ -45,6 +45,6 @@ class Alarms(AlarmInformation):
     CMD: ClassVar[str] = "show system alarms"
 
 
-@info_action
+@fetch_action
 async def alarms(device: Device) -> Alarms:
     return await fetch(device, Alarms)

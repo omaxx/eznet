@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from fakes import FakeConnect, FakeReply
-from generate_info_class import parse_sections
+from generate_fact_class import parse_sections
 
 from eznet.device import Device
 from eznet.device.action import Action
@@ -120,11 +120,11 @@ def test_constants() -> None:
 @pytest.mark.parametrize(
     ("level", "name", "cmd"),
     [
-        (None, None, "show interfaces"),
-        ("terse", None, "show interfaces terse"),
-        (None, "ge-0/0/0", "show interfaces ge-0/0/0"),
-        ("extensive", "ae0.100", "show interfaces extensive ae0.100"),
-        ("brief", "ge*", "show interfaces brief ge*"),
+        (None, None, "show interfaces | display xml"),
+        ("terse", None, "show interfaces terse | display xml"),
+        (None, "ge-0/0/0", "show interfaces ge-0/0/0 | display xml"),
+        ("extensive", "ae0.100", "show interfaces extensive ae0.100 | display xml"),
+        ("brief", "ge*", "show interfaces brief ge* | display xml"),
     ],
 )
 def test_cmd(level: interfaces.Level | None, name: str | None, cmd: str) -> None:
@@ -141,4 +141,4 @@ async def test_invalid_name_is_not_sent(device: Device, fake_connect: FakeConnec
 
 def test_invalid_level() -> None:
     with pytest.raises(ValueError, match="invalid level: 'huge'"):
-        interfaces.Info.cmd("huge")  # type: ignore[arg-type]
+        interfaces.Info.cmd("huge")

@@ -12,7 +12,14 @@ Postponed things: features to add, open decisions, known issues and housekeeping
 
 # Device
 
-- [ ] **Duplicate `Device` class names:** `device.Device`, `device.info.Device` and `device.vars.Device` (to review). Possible names: `DeviceInfo`, `DeviceVars`. Also, `info/__init__.py` and `vars/__init__.py` export nothing.
+Terms:
+- **settings:** data used by the application itself to work with a device: address to connect to, proxy, user name / password.
+- **vars:** device data used to configure the device and run tests: how the device is expected to be configured and running (module to be designed later).
+- **facts:** runtime info received from a device, as `Fact` dataclasses. A `Fact` class holds the rules how to run its command on the device and how to process the output (XML or plain text).
+- **action:** any operation (or set of operations) running on a device: `device.do(action)`, `group.do(action)`.
+- **fetch action:** an action returning a `Fact`, which is kept for further processing (stored, compared, shown as tables).
+
+- [ ] **Duplicate `Device` class names:** `device.Device`, `device.facts.Device` and `device.vars.Device` (to review). Possible names: `DeviceInfo`, `DeviceVars`. Also, `info/__init__.py` and `vars/__init__.py` export nothing.
 - [ ] **Passwords in `repr`:** the dataclass `repr` of `Device` includes `user_pass` and `root_pass`, so they show up in logs and test output. Fix: `field(repr=False)`.
 - [ ] **`ips` is computed once,** in `__post_init__`. Changing `device.ip` later doesn't update `ips`.
 - [ ] **`__post_init__` cleanup:**
@@ -21,33 +28,33 @@ Postponed things: features to add, open decisions, known issues and housekeeping
   - `ips` could be `field(init=False, repr=False, compare=False)`.
 - [ ] **`DeviceGroup` filters.** Only `group(site=...)` exists; other filters (e.g. by name or by a predicate) can be added the same way.
 
-## Info storage
+## Facts storage
 
-Goal: keep data received from `jnpr.get` actions, to display it as tables and compare before/after (e.g. around an upgrade).
+Goal: keep facts received from `jnpr.get` actions, to display it as tables and compare before/after (e.g. around an upgrade).
 
-Decided: store results in `device.info`, **keyed by action** (function + arguments). `get` actions only fetch and return data; storing is a separate step.
+Decided: store results in `device.facts`, **keyed by action** (function + arguments). `get` actions only fetch and return facts; storing is a separate step.
 
-Decided: info classes stay frozen dataclasses with plain `list` / `dict` fields. Their contents can be changed in place (which would also change snapshots sharing the same objects); by convention, stored info is never modified. Read-only containers (`tuple`, `MappingProxyType`) or deep-copied snapshots are not planned.
+Decided: facts stay frozen dataclasses with plain `list` / `dict` fields. Their contents can be changed in place (which would also change snapshots sharing the same objects); by convention, stored facts are never modified. Read-only containers (`tuple`, `MappingProxyType`) or deep-copied snapshots are not planned.
 
 Rejected:
 - **Cache inside `get` actions:** one value per action, so before/after still needs copies elsewhere; hidden state outside the device; tied to one vendor module.
 - **Keyed by result class:** breaks when different actions return the same class (`system.core_dumps()` and `syslog.files()` both return `list[File]`), for partial results (`interfaces.brief(name="ae*")` would overwrite `interfaces()`), for the same action with different arguments, and for `list` / `dict` results.
 - **Fixed container with one field per getter:** every new getter needs a container change; getters with arguments don't fit fields.
 
-Done: `InfoAction` / `@info_action` (hashable, normalized and type-checked arguments) for all `jnpr.get` actions; see `WORKLOG.md`.
+Done: `FetchAction` / `@fetch_action` (hashable, normalized and type-checked arguments) for all `jnpr.get` actions; see `WORKLOG.md`.
 
-- [ ] **`device.info` store**, accepting only `InfoAction` (a plain `Action` is a type error).
-  - `await device.info.fetch(action)`: do the action, store the result under the action, return it.
-  - `await device.info.get(action, max_age=...)`: stored result if fresh enough, else fetch.
-  - `device.info[action] -> R`: stored result only, typed by `InfoAction[R]`.
-  - `device.info.time(action)`, `device.info.snapshot()` (shallow copy of all entries), `device.info.clear(...)`.
+- [ ] **`device.facts` store**, accepting only `FetchAction` (a plain `Action` is a type error).
+  - `await device.facts.fetch(action)`: do the action, store the result under the action, return it.
+  - `await device.facts.get(action, max_age=...)`: stored result if fresh enough, else fetch.
+  - `device.facts[action] -> R`: stored result only, typed by `FetchAction[R]`.
+  - `device.facts.time(action)`, `device.facts.snapshot()` (shallow copy of all entries), `device.facts.clear(...)`.
   - A failed fetch keeps the previous value and raises.
-  - `group.info.fetch(...)` / `group.info[...]`: per device, in parallel, like `group.do`.
-  - The placeholder `device/info/device.py` (duplicate `Device` class name) is replaced by this.
-- [ ] **Execution options outside the key:** `console`, `timeout`, `iface` given to `device.do(...)`, `device.info.fetch(...)`, `group.do(...)`, passed down to `Connection.run` through a `ContextVar` (`eznet/device/options.py`). Actions don't declare them, so they never become part of the key; explicit arguments of `ssh.run(...)` still win.
+  - `group.facts.fetch(...)` / `group.facts[...]`: per device, in parallel, like `group.do`.
+  - The placeholder `device/facts/device.py` (duplicate `Device` class name) is replaced by this.
+- [ ] **Execution options outside the key:** `console`, `timeout`, `iface` given to `device.do(...)`, `device.facts.fetch(...)`, `group.do(...)`, passed down to `Connection.run` through a `ContextVar` (`eznet/device/options.py`). Actions don't declare them, so they never become part of the key; explicit arguments of `ssh.run(...)` still win.
 - [ ] **Vendor-specific classes stay 1:1 with device output** (lossless, easy to check against real output). Generic tables and diff work on any dataclass via `dataclasses.fields()` / `asdict()`. A vendor-neutral model (or common properties) is added only when cross-vendor comparison is needed.
 - [ ] **Tables:** columns from `dataclasses.fields()`, rows from stored results, for a device or a `DeviceGroup`.
-- [ ] **Diff:** `diff(before, device.info)` compares entries with the same key: dataclasses field by field, `dict` results by key, `list` results by an identifying field (e.g. `File` by path, via a small `key` protocol on info classes).
+- [ ] **Diff:** `diff(before, device.facts)` compares entries with the same key: dataclasses field by field, `dict` results by key, `list` results by an identifying field (e.g. `File` by path, via a small `key` protocol on facts).
 - [ ] **Open questions:**
   - Partial vs full results (`interfaces.brief(...)` vs `interfaces()`) are separate entries; merging is not planned yet.
   - Only the latest result per key, or a timestamped history.

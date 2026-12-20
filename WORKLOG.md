@@ -550,3 +550,39 @@ Tests: `tests/test_jnpr_get_interfaces.py` (18, with the real outputs), 1 new te
 - `TypeError` / `ValueError` from the action -> click error, exit code 2.
 
 Tests: 67 new (`InfoAction` checks and signatures, `XmlInfo` subclass checks, command building and rejected interface names, generator variants, `get_info.py` arguments, public `get` exports, all public `get` actions return `XmlInfo` subclasses).
+
+# Terminology: facts and fetch actions; `Fact` / `XmlFact` / `TextFact`
+
+## Terms
+
+Defined in `PLAN.md` -> `# Device`: **settings** (data the application uses to work with a device: address, proxy, user / password), **vars** (data for configuring and testing a device; module to be designed), **facts** (runtime info from a device as `Fact` dataclasses, with rules how to run a command and process its output, XML or plain text), **action** (any operation running on a device), **fetch action** (an action returning a `Fact` kept for further processing).
+
+## Renamed
+
+| Before | After |
+|---|---|
+| `XmlInfo` (base class) | `Fact` (with `XmlFact` / `TextFact`, below) |
+| `InfoAction` / `@info_action` | `FetchAction` / `@fetch_action` |
+| `InfoError` | `FactError` (subclass of `CommandError`) |
+| `scripts/generate_info_class.py` / `.yaml` | `scripts/generate_fact_class.py` / `.yaml` |
+| `tests/test_generate_info_class.py` | `tests/test_generate_fact_class.py` |
+| `src/eznet/device/info/` (placeholder) | `src/eznet/device/facts/` |
+
+Reason: "info" is already used by `get.<module>.info()` actions and `Info` classes; facts follow the Ansible term.
+
+## `Fact` / `XmlFact` / `TextFact` (`get/base.py`)
+
+- **`Fact`** (ABC): `CMD` (checked by `__init_subclass__`), `cmd()` returns `CMD`, abstract `parse(cmd, output) -> Self`. Facts are not XML-only.
+- **`XmlFact(Fact)`:** `TAG` (also checked), abstract `from_xml`.
+  - `cmd(...)` = `_cmd(...)` + ` | display xml`; `_cmd()` returns `CMD`. Facts whose command takes arguments override `_cmd` (without the suffix), adding only arguments with defaults: `Fpc._cmd(*, pic_status=False)`, `Hardware._cmd(*, extensive=False)`, `interfaces.Info._cmd(level=None, name=None)`.
+  - `parse`: lxml (namespaces removed), find `TAG` -> `from_xml`, else `raise_error`; XML syntax error -> `FactError("<cmd>: xml parse error: ...")`.
+- **`TextFact(Fact)`:** abstract `from_text`; `parse` = `from_text(output)`. A text fact with arguments overrides `cmd()`.
+- `XmlFact`, `TextFact` and `alarms.AlarmInformation` are `abstract=True` (no `CMD` required).
+- **`fetch(device, cls, cmd=None)`:** runs `cli_cmd(cmd or cls.cmd())` (CLI errors -> `CommandError`) and returns `cls.parse(cmd, output)`. Error messages contain the full command, e.g. `show system information | display xml: unexpected reply`.
+- `parse` works on saved output without a device (`system.Info.parse(cmd, output)`), for XML and text.
+- `jnpr.run.parse_lxml(output)`: XML parsing shared by `lxml_cmd` and `XmlFact.parse`.
+- All existing facts inherit `XmlFact`; the generator emits `class X(XmlFact):` and `_cmd(variant=...)` for files with several commands.
+
+**Trade-off:** `XmlFact.cmd(*args, **kwargs)` forwards arguments to `_cmd`, so mypy doesn't check arguments passed to `cmd()`; public calls are still checked by the action signatures and `@fetch_action` at run time, and values by `_cmd`.
+
+Tests: 8 new (`TextFact` fetch / unexpected reply / CLI error with a test `Version` fact, `CMD` / `TAG` checks per base, abstract parsers, parsing without a device, XML parse error); existing tests updated for the full commands in `cmd()` and error messages.

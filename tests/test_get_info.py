@@ -93,7 +93,7 @@ def test_device_error(fake_connect: FakeConnect) -> None:
     fake_connect.outputs[INFO_CMD] = FakeReply(stdout=b"<rpc-reply><cli/></rpc-reply>")
     result = CliRunner().invoke(main, ["--ip", "10.0.0.9", "system.info"])
     assert result.exit_code == 1
-    assert "show system information: unexpected reply" in result.output
+    assert "show system information | display xml: unexpected reply" in result.output
 
 
 def test_connection_error(fake_connect: FakeConnect) -> None:

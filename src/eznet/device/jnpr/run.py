@@ -135,6 +135,17 @@ async def xml_cmd(device: Device, cmd: str, timeout: float | None = None) -> Ele
         raise CommandError(f"xml parse error: {exc}") from exc
 
 
+def parse_lxml(output: str) -> etree._Element:
+    """Parse `| display xml` output with lxml: namespaces removed by text replacement, entities not resolved.
+
+    Raises `etree.XMLSyntaxError`.
+    """
+    output = output.replace(" xmlns=", " xmlnamespace=").replace("junos:", "")
+    parser = etree.XMLParser(resolve_entities=False)
+    # device output is trusted; entities are not resolved
+    return etree.fromstring(output.encode(settings.DEFAULT_ENCODING), parser)
+
+
 @action
 async def lxml_cmd(device: Device, cmd: str, timeout: float | None = None) -> etree._Element:
     result = await device.ssh.run(f"{cmd} | display xml", timeout=timeout)
@@ -142,11 +153,8 @@ async def lxml_cmd(device: Device, cmd: str, timeout: float | None = None) -> et
     # First check for junos error in stdout
     _check_output_for_errors(device, cmd, result.stdout, label="lxml_cmd")
 
-    output = result.stdout.replace(" xmlns=", " xmlnamespace=").replace("junos:", "")
-    parser = etree.XMLParser(resolve_entities=False)
     try:
-        # device output is trusted; entities are not resolved
-        return etree.fromstring(output.encode(settings.DEFAULT_ENCODING), parser)
+        return parse_lxml(result.stdout)
     except etree.XMLSyntaxError as exc:
         logger.warning(f"{device}: lxml_cmd `{cmd}`: ERROR: xml parse error: {exc}")
         raise CommandError(f"xml parse error: {exc}") from exc
