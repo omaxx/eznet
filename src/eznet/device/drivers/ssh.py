@@ -14,6 +14,7 @@ from time import monotonic
 from typing import TYPE_CHECKING
 
 from eznet import settings
+from eznet.context import current as current_options
 from eznet.device.action import action
 
 with warnings.catch_warnings():
@@ -262,10 +263,12 @@ class Connection:
         cmd: str,
         *,
         stdin: str | None = None,
-        console: Console | None = None,
         timeout: float | None = None,
     ) -> CmdExec:
+        """Run `cmd`; prints the command and its output to `options(console=...)` if set."""
         timeout = timeout if timeout is not None else settings.DEFAULT_CMD_TIMEOUT
+        # read here, in the caller's context: asyncssh session callbacks don't run in it
+        console = current_options().console
         if (client := self.client) is None:
             raise RuntimeError(f"{self.device}: {self}: not connected")
         stdin_bytes = stdin.encode(settings.DEFAULT_ENCODING) if stdin is not None else None
@@ -381,10 +384,9 @@ class SSH:
         iface: int | str = 0,
         *,
         stdin: str | None = None,
-        console: Console | None = None,
         timeout: float | None = None,
     ) -> CmdExec:
-        return await self[iface].run(cmd, stdin=stdin, console=console, timeout=timeout)
+        return await self[iface].run(cmd, stdin=stdin, timeout=timeout)
 
     async def download(self, src: str, dst: str | Path, iface: int | str = 0) -> list[str]:
         return await self[iface].download(src, dst)
@@ -427,10 +429,9 @@ async def run(
     iface: int | str = 0,
     *,
     stdin: str | None = None,
-    console: Console | None = None,
     timeout: float | None = None,
 ) -> CmdExec:
-    return await device.ssh.run(cmd, iface, stdin=stdin, console=console, timeout=timeout)
+    return await device.ssh.run(cmd, iface, stdin=stdin, timeout=timeout)
 
 
 @action

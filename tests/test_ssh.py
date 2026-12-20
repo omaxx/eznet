@@ -9,6 +9,7 @@ import pytest
 from fakes import FakeConnect, FakeReply
 from rich.console import Console
 
+from eznet import options
 from eznet.device import Device
 from eznet.device.drivers.ssh import CmdExec, State
 
@@ -570,7 +571,8 @@ async def test_run_prints_to_console(device: Device, fake_connect: FakeConnect) 
     fake_connect.outputs["show version"] = FakeReply(stdout=b"Junos: 23.4R1\n", stderr=b"warning\n")
     console, out = make_console()
     await device.ssh.connect()
-    await device.ssh.run("show version", console=console)
+    with options(console=console):
+        await device.ssh.run("show version")
     assert out.getvalue() == "show version\nJunos: 23.4R1\nwarning\n"
 
 
@@ -581,7 +583,8 @@ async def test_run_console_keeps_split_multibyte_chars(
     fake_connect.outputs["cmd"] = FakeReply(stdout="é".encode())  # fake splits it into b"\xc3" + b"\xa9"
     console, out = make_console()
     await device.ssh.connect()
-    await device.ssh.run("cmd", console=console)
+    with options(console=console):
+        await device.ssh.run("cmd")
     assert out.getvalue() == "cmd\né"
 
 
@@ -589,7 +592,8 @@ async def test_run_console_does_not_parse_markup(device: Device, fake_connect: F
     fake_connect.outputs["show [edit]"] = FakeReply(stdout=b"[edit]\nuser@r1# set [/foo] x\n")
     console, out = make_console()
     await device.ssh.connect()
-    await device.ssh.run("show [edit]", console=console)
+    with options(console=console):
+        await device.ssh.run("show [edit]")
     assert out.getvalue() == "show [edit]\n[edit]\nuser@r1# set [/foo] x\n"
 
 
@@ -647,7 +651,8 @@ async def test_run_drops_non_ascii(device: Device, fake_connect: FakeConnect) ->
     fake_connect.outputs["cmd"] = FakeReply(stdout="descr: café\n".encode(), stderr="ошибка!".encode())
     console, out = make_console()
     await device.ssh.connect()
-    result = await device.ssh.run("cmd", console=console)
+    with options(console=console):
+        result = await device.ssh.run("cmd")
     assert result.stdout == "descr: caf\n"
     assert result.stderr == "!"
     assert result.stdout_bytes == "descr: café\n".encode()  # raw bytes are kept

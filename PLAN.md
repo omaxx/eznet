@@ -51,7 +51,7 @@ Done: `FetchAction` / `@fetch_action` (hashable, normalized and type-checked arg
   - A failed fetch keeps the previous value and raises.
   - `group.facts.fetch(...)` / `group.facts[...]`: per device, in parallel, like `group.do`.
   - The placeholder `device/facts/device.py` (duplicate `Device` class name) is replaced by this.
-- [ ] **Execution options outside the key:** `console`, `timeout`, `iface` given to `device.do(...)`, `device.facts.fetch(...)`, `group.do(...)`, passed down to `Connection.run` through a `ContextVar` (`eznet/device/options.py`). Actions don't declare them, so they never become part of the key; explicit arguments of `ssh.run(...)` still win.
+- [ ] **More execution options:** `timeout`, `iface` in `eznet.Options` (`console` is done: `with eznet.options(console=...)`, see `WORKLOG.md`). Options are set only with the `options(...)` context manager (not as arguments of `do()` / `Fact.fetch()`), passed down through a `ContextVar`, and never part of action keys; explicit arguments of a direct `ssh.run(...)` (`timeout`) still win.
 - [ ] **Vendor-specific classes stay 1:1 with device output** (lossless, easy to check against real output). Generic tables and diff work on any dataclass via `dataclasses.fields()` / `asdict()`. A vendor-neutral model (or common properties) is added only when cross-vendor comparison is needed.
 - [ ] **Tables:** columns from `dataclasses.fields()`, rows from stored results, for a device or a `DeviceGroup`.
 - [ ] **Diff:** `diff(before, device.facts)` compares entries with the same key: dataclasses field by field, `dict` results by key, `list` results by an identifying field (e.g. `File` by path, via a small `key` protocol on facts).

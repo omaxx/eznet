@@ -597,3 +597,21 @@ Tests: 8 new (`TextFact` fetch / unexpected reply / CLI error with a test `Versi
 - Two ways to get a fact: the fetch action (`device.do(get.chassis.fpc(pic_status=True))`: works with `do()`, groups and the planned store; arguments type-checked at run time) and the direct classmethod (`await chassis.Fpc.fetch(device, pic_status=True)`), like `ssh.run(...)` next to `device.ssh.run(...)`.
 
 Tests: fetching with arguments and the full command in error messages, command built from arguments only (`TypeError` / `ValueError`, nothing sent), direct `fetch` equal to the fetch action.
+
+# Execution options: `console` via `eznet.options(...)`
+
+- **Added:** `src/eznet/context.py`, exported as `eznet.options` / `eznet.Options`.
+  - `Options(console=None)`: frozen dataclass kept in a `ContextVar`.
+  - `options(console=...)`: context manager setting options for everything run inside the block, including direct `Fact.fetch(...)` calls, actions with `do()` and `group.do()` (asyncio tasks inherit the context). Options not given keep their outer value; `console=None` turns the console off; previous values are restored on exit, also after an error.
+  - `current()`: options in effect.
+  - Module named `context` so that re-exporting the `options` function does not hide the module.
+  - Options are set only with the context manager, not as arguments of `do()` / `Fact.fetch()`, and are never part of action keys.
+
+  ```python
+  with options(console=Console()):
+      await chassis.Fpc.fetch(device, pic_status=True)
+      await devices(site="sp").do(ssh.run("show version"))
+  ```
+- **Changed:** `console=` parameter removed from `Connection.run`, `SSH.run` and the `ssh.run(...)` action. `Connection.run` reads `current().console` once in the caller's context and passes it to the session (asyncssh session callbacks don't run in that context).
+
+Tests: `tests/test_context.py` (10: defaults, restore, nesting, restore after error, direct `Fact.fetch` and action printing, no console, group tasks inherit options, parallel blocks independent, `console` no longer a parameter); console tests in `tests/test_ssh.py` use `with options(console=...)`.
