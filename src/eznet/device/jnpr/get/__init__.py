@@ -1,4 +1,4 @@
 from . import alarms, chassis, interfaces, system
-from .base import InfoError, XmlInfo, fetch, raise_error
+from .base import InfoError
 
-__all__ = ["InfoError", "XmlInfo", "alarms", "chassis", "fetch", "interfaces", "raise_error", "system"]
+__all__ = ["InfoError", "alarms", "chassis", "interfaces", "system"]

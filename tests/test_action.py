@@ -1,7 +1,12 @@
+import re
+from pathlib import Path
+from typing import Any, Literal
+
+import pytest
 from fakes import FakeConnect, FakeReply
 
 from eznet.device import Device
-from eznet.device.action import action
+from eznet.device.action import InfoAction, action, info_action
 
 
 @action
@@ -36,3 +41,71 @@ async def test_action_is_not_run_until_device_do(device: Device, fake_connect: F
     assert fake_connect.conns["10.0.0.1"].commands == []
     assert await device.do(act) == "Junos: 23.4R1\n"
     assert fake_connect.conns["10.0.0.1"].commands == ["show version"]
+
+
+# --- InfoAction / @info_action ---
+
+
+type Mode = Literal["a", "b"]
+
+
+@info_action
+async def query(device: Device, name: str, mode: Mode | None = None, *, count: int = 1, ratio: float = 1.0) -> str:
+    return f"{device}: {name} {mode} {count} {ratio}"
+
+
+def test_info_action_is_hashable_and_normalized() -> None:
+    act = query("x")
+    assert isinstance(act, InfoAction)
+    assert act == query(name="x") == query("x", None, count=1)
+    assert hash(act) == hash(query(name="x", mode=None))
+    assert act != query("x", "a")
+    assert len({query("x"), query(name="x"), query("y")}) == 2
+
+
+def test_info_action_repr() -> None:
+    assert repr(query("x", "a", count=2)) == "test_action.query(name='x', mode='a', count=2, ratio=1.0)"
+
+
+async def test_info_action_runs_with_do() -> None:
+    assert await Device("r1").do(query("x", "b", count=3)) == "r1: x b 3 1.0"
+
+
+@pytest.mark.parametrize(
+    ("call", "error", "message"),
+    [
+        (lambda: query(1), TypeError, "name=1: expected str"),  # type: ignore[arg-type]
+        (lambda: query("x", "c"), ValueError, "mode='c': expected 'a' | 'b' | None"),  # type: ignore[arg-type]
+        (lambda: query("x", 1), TypeError, "mode=1: expected 'a' | 'b' | None"),  # type: ignore[arg-type]
+        (lambda: query("x", count=True), TypeError, "count=True: expected int"),  # bool is not int
+        (lambda: query("x", count="1"), TypeError, "count='1': expected int"),  # type: ignore[arg-type]
+        (lambda: query("x", ratio="1"), TypeError, "ratio='1': expected float"),  # type: ignore[arg-type]
+        (lambda: query(["x"]), TypeError, "name=['x']: expected str"),  # type: ignore[arg-type]
+        (lambda: query(), TypeError, "missing a required argument: 'name'"),  # type: ignore[call-arg]
+        (lambda: query("x", nope=1), TypeError, "unexpected keyword argument 'nope'"),  # type: ignore[call-arg]
+    ],
+)
+def test_info_action_checks_arguments(call: Any, error: type[Exception], message: str) -> None:
+    with pytest.raises(error, match=re.escape(message)):
+        call()
+
+
+def test_info_action_float_accepts_int() -> None:
+    assert query("x", ratio=2) == query("x", ratio=2)
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("async def f(device: Device, *names: str) -> str: ...", "info action arguments must be fixed"),
+        ("async def f(device: Device, **opts: str) -> str: ...", "info action arguments must be fixed"),
+        ("async def f(device: Device, name) -> str: ...", "info action argument without type: name"),
+        ("async def f(device: Device, names: list[str]) -> str: ...", "unsupported type"),
+        ("async def f(device: Device, path: Path) -> str: ...", "unsupported type"),
+    ],
+)
+def test_info_action_rejects_unsupported_signatures(source: str, message: str) -> None:
+    namespace: dict[str, Any] = {"Device": Device, "Path": Path}
+    exec(source, namespace)  # noqa: S102  # test-only, fixed source
+    with pytest.raises(TypeError, match=re.escape(message)):
+        info_action(namespace["f"])

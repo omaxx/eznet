@@ -1,12 +1,16 @@
 import dataclasses
+import inspect
+from typing import Any, ClassVar
 
 import pytest
 from fakes import FakeConnect, FakeReply
 from lxml import etree
 
 from eznet.device import Device
+from eznet.device.action import InfoAction
 from eznet.device.jnpr import CommandError, get, run
 from eznet.device.jnpr.get import InfoError
+from eznet.device.jnpr.get.base import XmlInfo, fetch
 from eznet.device.jnpr.get.system import Info
 
 CMD = "show system information | display xml"
@@ -116,7 +120,7 @@ def test_system_info_constants() -> None:
 
 async def test_fetch_with_args(connected: Device, fake_connect: FakeConnect) -> None:
     fake_connect.outputs["show system information detail | display xml"] = FakeReply(stdout=SYSTEM_INFORMATION)
-    info = await get.fetch(connected, Info, "detail")
+    info = await fetch(connected, Info, "show system information detail")
     assert info.hostname == "r1"
     assert fake_connect.conns["10.0.0.1"].commands == ["show system information detail | display xml"]
 
@@ -124,7 +128,7 @@ async def test_fetch_with_args(connected: Device, fake_connect: FakeConnect) -> 
 async def test_fetch_unexpected_reply_names_command_with_args(connected: Device, fake_connect: FakeConnect) -> None:
     fake_connect.outputs["show system information detail | display xml"] = FakeReply(stdout=b"<rpc-reply/>")
     with pytest.raises(InfoError, match=r"^show system information detail: unexpected reply$"):
-        await get.fetch(connected, Info, "detail")
+        await fetch(connected, Info, "show system information detail")
 
 
 ALARMS_CMD = "show system alarms | display xml"
@@ -204,3 +208,78 @@ async def test_system_alarms_unexpected_reply(connected: Device, fake_connect: F
     fake_connect.outputs[ALARMS_CMD] = FakeReply(stdout=b"<rpc-reply><cli/></rpc-reply>")
     with pytest.raises(InfoError, match=r"^show system alarms: unexpected reply$"):
         await connected.do(get.system.alarms())
+
+
+def test_get_exports_only_public_api() -> None:
+    assert sorted(get.__all__) == ["InfoError", "alarms", "chassis", "interfaces", "system"]
+    for internal in ("fetch", "raise_error", "XmlInfo", "Cmd"):
+        assert not hasattr(get, internal)
+
+
+# --- XmlInfo base class ---
+
+
+def test_xml_info_requires_cmd_and_tag() -> None:
+    with pytest.raises(TypeError, match="NoCmd: CMD must be a str"):
+
+        class NoCmd(XmlInfo):
+            TAG: ClassVar[str] = "x"
+
+    with pytest.raises(TypeError, match="NoTag: TAG must be a str"):
+
+        class NoTag(XmlInfo):
+            CMD: ClassVar[str] = "show x"
+
+    with pytest.raises(TypeError, match="BadCmd: CMD must be a str"):
+
+        class BadCmd(XmlInfo):
+            CMD = 1  # type: ignore[assignment]
+            TAG: ClassVar[str] = "x"
+
+
+def test_xml_info_abstract_base_without_cmd() -> None:
+    class Shared(XmlInfo, abstract=True):
+        TAG: ClassVar[str] = "x"
+
+    class Concrete(Shared):
+        CMD: ClassVar[str] = "show x"
+
+    assert Concrete.cmd() == "show x"
+
+
+def test_xml_info_from_xml_is_abstract() -> None:
+    class NoParser(XmlInfo):
+        CMD: ClassVar[str] = "show x"
+        TAG: ClassVar[str] = "x"
+
+    with pytest.raises(TypeError, match="abstract method"):
+        NoParser()  # type: ignore[abstract]
+
+
+def test_xml_info_default_cmd() -> None:
+    assert Info.cmd() == "show system information"
+    assert get.system.Alarms.cmd() == "show system alarms"
+
+
+def test_alarm_information_is_abstract() -> None:
+    assert issubclass(get.alarms.AlarmInformation, XmlInfo)
+    assert not hasattr(get.alarms.AlarmInformation, "CMD")
+    assert issubclass(get.system.Alarms, get.alarms.AlarmInformation)
+
+
+def public_info_actions() -> list[tuple[str, Any]]:
+    result = []
+    for module in (get.system, get.chassis, get.interfaces):
+        for name, value in vars(module).items():
+            if inspect.isfunction(value) and hasattr(value, "__wrapped__") and value.__module__ == module.__name__:
+                result.append((f"{module.__name__.rsplit('.', 1)[-1]}.{name}", value))
+    return result
+
+
+@pytest.mark.parametrize(("name", "act"), public_info_actions(), ids=[n for n, _ in public_info_actions()])
+def test_public_actions_return_xml_info(name: str, act: Any) -> None:
+    cls = inspect.get_annotations(act.__wrapped__, eval_str=False)["return"]
+    cls = getattr(inspect.getmodule(act), cls)
+    assert issubclass(cls, XmlInfo), name
+    assert cls.cmd().startswith(cls.CMD)
+    assert isinstance(act(), InfoAction)

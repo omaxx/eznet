@@ -1,14 +1,16 @@
 """`jnpr.get.chassis` with real vMX outputs from outputs/chassis/."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fakes import FakeConnect, FakeReply
 from generate_info_class import parse_sections
 
 from eznet.device import Device
-from eznet.device.jnpr import get
+from eznet.device.jnpr import CommandError, get
 from eznet.device.jnpr.get import InfoError, alarms, chassis
+from eznet.device.jnpr.get.base import XmlInfo
 
 OUTPUTS = Path(__file__).parent.parent / "outputs" / "chassis"
 
@@ -32,7 +34,7 @@ async def connected(device: Device, fake_connect: FakeConnect) -> Device:
         (chassis.RoutingEngine, "show chassis routing-engine", "route-engine-information"),
     ],
 )
-def test_constants(cls: type[get.XmlInfo], cmd: str, tag: str) -> None:
+def test_constants(cls: type[XmlInfo], cmd: str, tag: str) -> None:
     assert cmd == cls.CMD
     assert tag == cls.TAG
 
@@ -75,7 +77,7 @@ async def test_fpc(connected: Device) -> None:
 
 
 async def test_fpc_pic_status(connected: Device) -> None:
-    result = await connected.do(chassis.fpc("pic-status"))
+    result = await connected.do(chassis.fpc(pic_status=True))
     assert result.style == "pic-style"
     fpc0 = result.fpc[0]
     assert fpc0.description == "Virtual FPC"
@@ -109,3 +111,29 @@ async def test_unexpected_reply(connected: Device, fake_connect: FakeConnect) ->
     fake_connect.outputs["show chassis fpc | display xml"] = FakeReply(stdout=b"<rpc-reply><cli/></rpc-reply>")
     with pytest.raises(InfoError, match=r"^show chassis fpc: unexpected reply$"):
         await connected.do(chassis.fpc())
+
+
+@pytest.mark.parametrize(
+    ("action", "cmd"),
+    [
+        (chassis.fpc(), "show chassis fpc"),
+        (chassis.fpc(pic_status=True), "show chassis fpc pic-status"),
+        (chassis.hardware(), "show chassis hardware"),
+        (chassis.hardware(extensive=True), "show chassis hardware extensive"),
+        (chassis.alarms(), "show chassis alarms"),
+        (chassis.firmware(), "show chassis firmware"),
+        (chassis.routing_engine(), "show chassis routing-engine"),
+    ],
+)
+async def test_commands(device: Device, fake_connect: FakeConnect, action: Any, cmd: str) -> None:
+    await device.ssh.connect()
+    with pytest.raises(CommandError):  # empty fake reply: only the command matters here
+        await device.do(action)
+    assert fake_connect.conns["10.0.0.1"].commands == [f"{cmd} | display xml"]
+
+
+def test_actions_without_free_form_args() -> None:
+    with pytest.raises(TypeError):
+        chassis.alarms("| save /var/tmp/x")  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match="pic_status='pic-status': expected bool"):
+        chassis.fpc("pic-status")  # type: ignore[arg-type]

@@ -504,3 +504,49 @@ Types inferred from the samples: e.g. `mtu` is `str` (values include `Unlimited`
 - Actions without parameters still reject `ARGS`; the check skips `device`, because `inspect.signature` follows `functools.wraps` to the original function.
 
 Tests: `tests/test_jnpr_get_interfaces.py` (18, with the real outputs), 1 new test in `tests/test_get_info.py`.
+
+# Add `InfoAction`; info classes build their own commands; `XmlInfo` base class
+
+## `InfoAction` / `@info_action` (`eznet/device/action.py`)
+
+- **Added:** `@info_action`, used by all public `jnpr.get` actions; returns an `InfoAction` instead of a closure.
+- `InfoAction(func, args)`: frozen dataclass, **hashable** (to be used as a key for stored results).
+  - Arguments are normalized against the signature, defaults included: `terse("ge*") == terse(name="ge*")`, same hash.
+  - `repr`: `get.interfaces.terse(name='ge*')`, `get.chassis.fpc(pic_status=False)`.
+  - Also a plain `Action`: `device.do(...)` / `group.do(...)` run it unchanged.
+- **Fixed arguments only**, checked when the module is imported: no `*args` / `**kwargs`, every parameter typed; allowed types `str`, `int`, `float`, `bool`, `None`, `Literal[...]`, unions and `type` aliases of them (all hashable).
+- **Runtime checks** when an action is created: wrong type -> `TypeError` (`fpc(pic_status="yes")`, `count=True` for `int`), right type but not allowed -> `ValueError` (value outside a `Literal`). mypy catches most of them while coding; the runtime check also catches `bool` passed as `int`.
+- `@action` (plain closure) is unchanged and still used by `ssh.*`, `jnpr.run.*`, `jnpr.files.*`.
+
+## Commands built by info classes
+
+**Bug found:** `fetch(device, cls, args: str)` appended free-form text to `CMD`, and every generated `get` action exposed `args: str`: `get.chassis.fpc("| save /var/tmp/x")` sent the text to the CLI.
+
+**Changed:**
+- No free-form `args`: each class builds its own command, and only the public actions are protected (their arguments are fixed and checked by `@info_action`).
+- Actions without arguments: `system.info()`, `system.alarms()`, `chassis.alarms()`, `chassis.firmware()`, `chassis.routing_engine()`.
+- `chassis.fpc(pic_status: bool = False)` -> `Fpc.cmd(pic_status=...)`; `chassis.hardware(extensive: bool = False)` -> `Hardware.cmd(extensive=...)`.
+- `interfaces.Info.cmd(level, name)`: `level` checked against `Level` (`terse`, `brief`, `detail`, `extensive`), `name` against `^[A-Za-z0-9*/._:-]+$`; invalid values raise `ValueError` before anything is sent (e.g. `terse("ge* | save /var/tmp/x")`).
+- `fetch(device, cls, cmd: str | None = None)` in `get/base.py` is internal: `fetch`, `raise_error`, `XmlInfo` are no longer exported from `eznet.device.jnpr.get`, which exports only `InfoError` and the modules `alarms`, `chassis`, `interfaces`, `system`.
+
+## `XmlInfo` base class (`get/base.py`)
+
+- **Changed:** the `XmlInfo` `Protocol` became an ABC, base of all top-level info classes.
+  - `CMD: ClassVar[str]`, `TAG: ClassVar[str]`, checked by `__init_subclass__` when a subclass is defined (`TypeError` if missing or not `str`); shared bases without a command use `abstract=True` (`alarms.AlarmInformation`).
+  - `cmd()` returns `CMD`; subclasses override it adding only arguments with defaults (`Fpc.cmd(*, pic_status=False)`, `interfaces.Info.cmd(level=None, name=None)`), so `cmd()` without arguments always gives a valid command. mypy rejects overrides with required arguments.
+  - `from_xml` is abstract.
+- `fetch` uses `cls.cmd()` by default. It stays a module-level internal function, not a classmethod: a public `XmlInfo.fetch(device, cmd)` would be a second way to fetch that bypasses `InfoAction` and accepts arbitrary commands, and would tie data classes to device access (`from_xml` works on saved XML without a device).
+- Nested classes (`FpcSlot`, `PhysicalInterface`, ...) stay plain frozen dataclasses.
+
+## Generator
+
+- Top-level classes: `class X(XmlInfo):` with `CMD = "..."`; actions use `@info_action`.
+- A file with one command: action without arguments, no `cmd()`.
+- A file with several commands (e.g. `fpc`, `fpc pic-status`): typed `cmd(variant: Literal[...] | None = None)`, also checked at run time, and `action(variant=...)`. Filters (`ge*`) can't be told from keywords, so review turns them into validated arguments (as in `get/interfaces.py`).
+
+## `scripts/get_info.py`
+
+- `ARGS`: `value` -> positional argument, `name=value` -> keyword argument; `true` / `false` / `none` and numbers are converted (`chassis.fpc pic_status=true`).
+- `TypeError` / `ValueError` from the action -> click error, exit code 2.
+
+Tests: 67 new (`InfoAction` checks and signatures, `XmlInfo` subclass checks, command building and rejected interface names, generator variants, `get_info.py` arguments, public `get` exports, all public `get` actions return `XmlInfo` subclasses).

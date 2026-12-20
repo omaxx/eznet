@@ -27,17 +27,24 @@ Goal: keep data received from `jnpr.get` actions, to display it as tables and co
 
 Decided: store results in `device.info`, **keyed by action** (function + arguments). `get` actions only fetch and return data; storing is a separate step.
 
+Decided: info classes stay frozen dataclasses with plain `list` / `dict` fields. Their contents can be changed in place (which would also change snapshots sharing the same objects); by convention, stored info is never modified. Read-only containers (`tuple`, `MappingProxyType`) or deep-copied snapshots are not planned.
+
 Rejected:
 - **Cache inside `get` actions:** one value per action, so before/after still needs copies elsewhere; hidden state outside the device; tied to one vendor module.
 - **Keyed by result class:** breaks when different actions return the same class (`system.core_dumps()` and `syslog.files()` both return `list[File]`), for partial results (`interfaces.brief(name="ae*")` would overwrite `interfaces()`), for the same action with different arguments, and for `list` / `dict` results.
 - **Fixed container with one field per getter:** every new getter needs a container change; getters with arguments don't fit fields.
 
-- [ ] **Hashable `Action`.** `@action` returns a frozen dataclass `(func, args, kwargs)` instead of a closure: usable as a dict key, with a readable `repr` like `get.interfaces.brief(name='ae*')`. `device.do(...)` keeps working. Actions with unhashable arguments (e.g. `console=Console()`) can't be stored.
-- [ ] **`device.info` store.**
+Done: `InfoAction` / `@info_action` (hashable, normalized and type-checked arguments) for all `jnpr.get` actions; see `WORKLOG.md`.
+
+- [ ] **`device.info` store**, accepting only `InfoAction` (a plain `Action` is a type error).
   - `await device.info.fetch(action)`: do the action, store the result under the action, return it.
-  - `device.info[action] -> R | None`: typed by `Action[R]`.
-  - `device.info.snapshot()`: shallow copy of all entries.
+  - `await device.info.get(action, max_age=...)`: stored result if fresh enough, else fetch.
+  - `device.info[action] -> R`: stored result only, typed by `InfoAction[R]`.
+  - `device.info.time(action)`, `device.info.snapshot()` (shallow copy of all entries), `device.info.clear(...)`.
+  - A failed fetch keeps the previous value and raises.
+  - `group.info.fetch(...)` / `group.info[...]`: per device, in parallel, like `group.do`.
   - The placeholder `device/info/device.py` (duplicate `Device` class name) is replaced by this.
+- [ ] **Execution options outside the key:** `console`, `timeout`, `iface` given to `device.do(...)`, `device.info.fetch(...)`, `group.do(...)`, passed down to `Connection.run` through a `ContextVar` (`eznet/device/options.py`). Actions don't declare them, so they never become part of the key; explicit arguments of `ssh.run(...)` still win.
 - [ ] **Vendor-specific classes stay 1:1 with device output** (lossless, easy to check against real output). Generic tables and diff work on any dataclass via `dataclasses.fields()` / `asdict()`. A vendor-neutral model (or common properties) is added only when cross-vendor comparison is needed.
 - [ ] **Tables:** columns from `dataclasses.fields()`, rows from stored results, for a device or a `DeviceGroup`.
 - [ ] **Diff:** `diff(before, device.info)` compares entries with the same key: dataclasses field by field, `dict` results by key, `list` results by an identifying field (e.g. `File` by path, via a small `key` protocol on info classes).

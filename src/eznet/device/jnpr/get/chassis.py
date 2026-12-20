@@ -14,10 +14,10 @@ import dataclasses
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, Self
 
-from eznet.device.action import action
+from eznet.device.action import info_action
 
 from .alarms import AlarmInformation
-from .base import fetch
+from .base import XmlInfo, fetch
 
 if TYPE_CHECKING:
     from lxml import etree
@@ -29,16 +29,16 @@ class Alarms(AlarmInformation):
     CMD: ClassVar[str] = "show chassis alarms"
 
 
-@action
-async def alarms(device: Device, args: str = "") -> Alarms:
-    return await fetch(device, Alarms, args)
+@info_action
+async def alarms(device: Device) -> Alarms:
+    return await fetch(device, Alarms)
 
 
 # `show chassis firmware`
 
 
 @dataclass(frozen=True)
-class Firmware:
+class Firmware(XmlInfo):
     CMD: ClassVar[str] = "show chassis firmware"
     TAG: ClassVar[str] = "firmware-information"
 
@@ -92,18 +92,22 @@ class FirmwareVersion:
         )
 
 
-@action
-async def firmware(device: Device, args: str = "") -> Firmware:
-    return await fetch(device, Firmware, args)
+@info_action
+async def firmware(device: Device) -> Firmware:
+    return await fetch(device, Firmware)
 
 
 # `show chassis fpc`
 
 
 @dataclass(frozen=True)
-class Fpc:
+class Fpc(XmlInfo):
     CMD: ClassVar[str] = "show chassis fpc"
     TAG: ClassVar[str] = "fpc-information"
+
+    @classmethod
+    def cmd(cls, *, pic_status: bool = False) -> str:
+        return f"{cls.CMD} pic-status" if pic_status else cls.CMD
 
     style: str | None = None
     fpc: dict[int, FpcSlot] = dataclasses.field(default_factory=dict)
@@ -170,18 +174,23 @@ class Pic:
         )
 
 
-@action
-async def fpc(device: Device, args: str = "") -> Fpc:
-    return await fetch(device, Fpc, args)
+@info_action
+async def fpc(device: Device, pic_status: bool = False) -> Fpc:
+    """`show chassis fpc [pic-status]`"""
+    return await fetch(device, Fpc, Fpc.cmd(pic_status=pic_status))
 
 
 # `show chassis hardware`
 
 
 @dataclass(frozen=True)
-class Hardware:
+class Hardware(XmlInfo):
     CMD: ClassVar[str] = "show chassis hardware"
     TAG: ClassVar[str] = "chassis-inventory"
+
+    @classmethod
+    def cmd(cls, *, extensive: bool = False) -> str:
+        return f"{cls.CMD} extensive" if extensive else cls.CMD
 
     chassis: Chassis | None = None
 
@@ -275,16 +284,17 @@ class ChassisSubSubModule:
         )
 
 
-@action
-async def hardware(device: Device, args: str = "") -> Hardware:
-    return await fetch(device, Hardware, args)
+@info_action
+async def hardware(device: Device, extensive: bool = False) -> Hardware:
+    """`show chassis hardware [extensive]`"""
+    return await fetch(device, Hardware, Hardware.cmd(extensive=extensive))
 
 
 # `show chassis routing-engine`
 
 
 @dataclass(frozen=True)
-class RoutingEngine:
+class RoutingEngine(XmlInfo):
     CMD: ClassVar[str] = "show chassis routing-engine"
     TAG: ClassVar[str] = "route-engine-information"
 
@@ -384,6 +394,6 @@ class RoutingEngineSlot:
         )
 
 
-@action
-async def routing_engine(device: Device, args: str = "") -> RoutingEngine:
-    return await fetch(device, RoutingEngine, args)
+@info_action
+async def routing_engine(device: Device) -> RoutingEngine:
+    return await fetch(device, RoutingEngine)

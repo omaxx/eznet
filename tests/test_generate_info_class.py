@@ -1,5 +1,6 @@
 import dataclasses
 import importlib.util
+import re
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -8,6 +9,8 @@ from typing import Any
 import pytest
 from click.testing import CliRunner
 from generate_info_class import DEFAULT_RULES, Rules, generate, main, parse_sections, to_xml
+
+from eznet.device.jnpr.get.base import XmlInfo
 
 OUTPUTS = Path(__file__).parent.parent / "outputs"
 
@@ -166,7 +169,7 @@ def test_cli_stdout(tmp_path: Path) -> None:
     source.write_text(SAMPLE)
     result = CliRunner().invoke(main, [str(source)])
     assert result.exit_code == 0, result.output
-    assert "class WidgetInformation:" in result.output
+    assert "class WidgetInformation(XmlInfo):" in result.output
     assert "async def widgets(device: Device" in result.output
 
 
@@ -178,16 +181,40 @@ def test_cli_no_sections(tmp_path: Path) -> None:
     assert "no `## <command> | display xml` sections" in result.output
 
 
-def test_info_is_plain_dataclass(widgets: tuple[ModuleType, str]) -> None:
+def test_top_level_class_is_xml_info(widgets: tuple[ModuleType, str]) -> None:
     module, code = widgets
-    assert module.WidgetInformation.__bases__ == (object,)
+    assert module.WidgetInformation.__bases__ == (XmlInfo,)
+    assert module.Widget.__bases__ == (object,)  # nested classes: plain dataclasses
     assert "def fetch" not in code
-    assert "return await fetch(device, WidgetInformation, args)" in code
+    assert "@info_action\n" in code
+    assert "return await fetch(device, WidgetInformation, WidgetInformation.cmd(variant))" in code
+    assert "args" not in code  # no free-form command arguments
 
 
 def test_root_class_constants(widgets: tuple[ModuleType, str]) -> None:
     module, _ = widgets
     assert module.WidgetInformation.CMD == "show chassis widgets"
+    assert module.WidgetInformation.cmd() == "show chassis widgets"
+    assert module.WidgetInformation.cmd("detail") == "show chassis widgets detail"
+    with pytest.raises(ValueError, match="invalid variant: 'x'"):
+        module.WidgetInformation.cmd("x")
     assert module.WidgetInformation.TAG == "widget-information"
     assert "CMD" not in {f.name for f in dataclasses.fields(module.WidgetInformation)}  # ClassVar, not a field
     assert not hasattr(module.Widget, "CMD")  # only top-level classes
+
+
+def test_action_variants_are_checked(widgets: tuple[ModuleType, str]) -> None:
+    module, _ = widgets
+    assert repr(module.widgets()) == "gen_widgets.widgets(variant=None)"
+    assert module.widgets("detail") == module.widgets(variant="detail")
+    with pytest.raises(ValueError, match=re.escape("variant='x': expected 'detail' | None")):
+        module.widgets("x")
+
+
+def test_single_command_action_has_no_arguments(tmp_path: Path) -> None:
+    source = tmp_path / "single.md"
+    source.write_text(SAMPLE.split("\n## show chassis widgets detail")[0])
+    code = generate(source, Rules.load(DEFAULT_RULES))
+    assert "async def single(device: Device) -> WidgetInformation:" in code
+    assert "def cmd(" not in code
+    assert "Literal" not in code

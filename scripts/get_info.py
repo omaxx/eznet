@@ -7,6 +7,7 @@ Examples:
     get_info.py --ip r1 --user admin system.info
     get_info.py --ip r1 --user admin system.alarms
     get_info.py --ip r1 --user admin interfaces.terse "ge*"
+    get_info.py --ip r1 --user admin chassis.fpc pic_status=true
     get_info.py system.info --ip r1 --user admin --pass      # asks for the password
 
 `--pass` without a value takes the next word as its value, so put it last (or before another option).
@@ -53,14 +54,31 @@ def find_action(name: str) -> Callable[..., Action[Any]]:
     return cast("Callable[..., Action[Any]]", target)
 
 
+def parse_value(text: str) -> str | int | float | bool | None:
+    """Command line text -> value: `true` / `false` -> bool, `none` -> None, numbers -> int / float, else str."""
+    match text.lower():
+        case "true":
+            return True
+        case "false":
+            return False
+        case "none":
+            return None
+    for convert in (int, float):
+        try:
+            return convert(text)
+        except ValueError:
+            pass
+    return text
+
+
 def make_action(target: Callable[..., Action[Any]], args: tuple[str, ...]) -> Action[Any]:
-    """ARGS are joined and passed as the first parameter of the action (`args`, `name`, ...)."""
-    if not args:
-        return target()
-    # the signature follows `functools.wraps` to the original function: skip its `device` parameter
-    if len(inspect.signature(target).parameters) < 2:
-        raise click.BadParameter(f"{target.__name__}() takes no args: {' '.join(args)}", param_hint="ARGS")
-    return target(" ".join(args))
+    """ARGS: `value` -> positional argument, `name=value` -> keyword argument (values converted by `parse_value`)."""
+    positional = [parse_value(arg) for arg in args if "=" not in arg]
+    keywords = {name: parse_value(value) for name, _, value in (arg.partition("=") for arg in args if "=" in arg)}
+    try:
+        return target(*positional, **keywords)
+    except (TypeError, ValueError) as exc:
+        raise click.BadParameter(str(exc), param_hint="ARGS") from exc
 
 
 async def get(device: Device, action: Action[Any]) -> Any:

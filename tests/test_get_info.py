@@ -1,7 +1,7 @@
 import pytest
 from click.testing import CliRunner
 from fakes import FakeConnect, FakeReply
-from get_info import main
+from get_info import main, parse_value
 from test_jnpr_get import ALARMS, SYSTEM_INFORMATION
 
 INFO_CMD = "show system information | display xml"
@@ -33,16 +33,34 @@ def test_system_alarms(replies: FakeConnect) -> None:
     assert "alarm_short_description='no-rescue'" in result.output
 
 
-def test_args(replies: FakeConnect) -> None:
-    result = CliRunner().invoke(main, ["--ip", "10.0.0.9", "system.alarms", "detail"])
+def test_keyword_arg(fake_connect: FakeConnect) -> None:
+    fake_connect.outputs["show chassis fpc pic-status | display xml"] = FakeReply(
+        stdout=b"<rpc-reply><fpc-information/></rpc-reply>"
+    )
+    result = CliRunner().invoke(main, ["--ip", "10.0.0.9", "chassis.fpc", "pic_status=true"])
     assert result.exit_code == 0, result.output
-    assert replies.conns["10.0.0.9"].commands == ["show system alarms detail | display xml"]
+    assert fake_connect.conns["10.0.0.9"].commands == ["show chassis fpc pic-status | display xml"]
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["chassis.fpc", "pic_status=yes"], "fpc(): pic_status='yes': expected bool"),
+        (["chassis.fpc", "nope=true"], "unexpected keyword argument 'nope'"),
+        (["interfaces.terse", "ge*", "lo0"], "too many positional arguments"),
+    ],
+)
+def test_invalid_args(fake_connect: FakeConnect, args: list[str], message: str) -> None:
+    result = CliRunner().invoke(main, ["--ip", "10.0.0.9", *args])
+    assert result.exit_code == 2
+    assert message in result.output
+    assert fake_connect.calls == []
 
 
 def test_args_for_action_without_args(replies: FakeConnect) -> None:
     result = CliRunner().invoke(main, ["--ip", "10.0.0.9", "system.info", "detail"])
     assert result.exit_code == 2
-    assert "info() takes no args: detail" in result.output
+    assert "too many positional arguments" in result.output
     assert replies.calls == []
 
 
@@ -92,3 +110,20 @@ def test_args_passed_as_name(fake_connect: FakeConnect) -> None:
     result = CliRunner().invoke(main, ["--ip", "10.0.0.9", "interfaces.terse", "ge*"])
     assert result.exit_code == 0, result.output
     assert fake_connect.conns["10.0.0.9"].commands == ["show interfaces terse ge* | display xml"]
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("true", True),
+        ("False", False),
+        ("none", None),
+        ("10", 10),
+        ("1.5", 1.5),
+        ("ge*", "ge*"),
+        ("pic-status", "pic-status"),
+    ],
+)
+def test_parse_value(text: str, value: object) -> None:
+    assert parse_value(text) == value
+    assert type(parse_value(text)) is type(value)

@@ -115,3 +115,30 @@ async def test_name_filter(connected: Device) -> None:
 def test_constants() -> None:
     assert interfaces.Info.CMD == "show interfaces"
     assert interfaces.Info.TAG == "interface-information"
+
+
+@pytest.mark.parametrize(
+    ("level", "name", "cmd"),
+    [
+        (None, None, "show interfaces"),
+        ("terse", None, "show interfaces terse"),
+        (None, "ge-0/0/0", "show interfaces ge-0/0/0"),
+        ("extensive", "ae0.100", "show interfaces extensive ae0.100"),
+        ("brief", "ge*", "show interfaces brief ge*"),
+    ],
+)
+def test_cmd(level: interfaces.Level | None, name: str | None, cmd: str) -> None:
+    assert interfaces.Info.cmd(level, name) == cmd
+
+
+@pytest.mark.parametrize("name", ["ge* | save /var/tmp/x", "ge-0/0/0; request system reboot", "ge 0", "'ge*'", ""])
+async def test_invalid_name_is_not_sent(device: Device, fake_connect: FakeConnect, name: str) -> None:
+    await device.ssh.connect()
+    with pytest.raises(ValueError, match="invalid interface name"):
+        await device.do(interfaces.terse(name))
+    assert commands(fake_connect) == []
+
+
+def test_invalid_level() -> None:
+    with pytest.raises(ValueError, match="invalid level: 'huge'"):
+        interfaces.Info.cmd("huge")  # type: ignore[arg-type]
