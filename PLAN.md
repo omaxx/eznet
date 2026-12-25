@@ -23,10 +23,19 @@ Terms:
 - [ ] **Passwords in `repr`:** the dataclass `repr` of `Device` includes `user_pass` and `root_pass`, so they show up in logs and test output. Fix: `field(repr=False)`.
 - [ ] **`ips` is computed once,** in `__post_init__`. Changing `device.ip` later doesn't update `ips`.
 - [ ] **`__post_init__` cleanup:**
-  - `raise ValueError()` has no message; `TypeError` with a message fits a wrong argument type better.
   - The dict comprehensions can be `dict(enumerate(...))` and `dict(...)`.
   - `ips` could be `field(init=False, repr=False, compare=False)`.
 - [ ] **`DeviceGroup` filters.** Only `group(site=...)` exists; other filters (e.g. by name or by a predicate) can be added the same way.
+
+## Topology
+
+Decided: decoding with mashumaro `BasicDecoder` (not `DataClassDictMixin`): `Topology` and `Device` stay plain dataclasses without `from_dict` / `to_dict` methods. File reading for any structure: `eznet.utils.read(path)`.
+
+- [ ] **Error messages.** mashumaro wraps an error from a nested field into `InvalidFieldValue` ("Field "devices" ... has invalid value [...]") and keeps the real reason (missing / unknown key, wrong `ip`, duplicate id) only as `__context__`; the device index is not in the message. Possible fix: `Topology.from_dict` / `load` re-raises with the path and the reason.
+- [ ] **More content:** links, sites, settings defaults (user / password for all devices), vars.
+- [ ] **jsonnet external variables** (`ext_vars`, e.g. passwords from the environment) and import paths.
+- [ ] **Save** (`to_dict` / dump to yaml / json), if needed.
+- [ ] **Strict scalar types:** mashumaro converts scalars to `str` (`name: 123` -> `"123"`, convenient for numeric passwords); only `ip` is checked strictly.
 
 ## Facts storage
 

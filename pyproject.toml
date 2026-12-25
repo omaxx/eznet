@@ -10,11 +10,18 @@ requires-python = ">=3.13"
 dependencies = [
     "asyncssh>=2.24.2",
     "lxml>=6.2.1",
+    "mashumaro>=3.23",
+    "pyyaml>=6.0.5",
     "rich>=15.0.0",
 ]
 
 [project.scripts]
 eznet = "eznet:main"
+
+[project.optional-dependencies]
+jsonnet = [
+    "jsonnet>=0.22.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14.0"]
@@ -23,12 +30,13 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "click>=8.5.1",
+    "jsonnet>=0.22.0",
     "lxml-stubs>=0.5.1",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
-    "pyyaml>=6.0.4",
     "ruff>=0.17.7",
+    "types-jsonnet>=0.22.0.20261202",
     "types-pyyaml>=6.0.12.20261206",
 ]
 

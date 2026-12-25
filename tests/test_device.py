@@ -1,3 +1,5 @@
+import pytest
+
 from eznet.device import Device
 from eznet.device.drivers import SSH
 
@@ -64,3 +66,22 @@ def test_ssh_not_in_repr_and_eq() -> None:
 
 def test_device_str() -> None:
     assert str(Device("r1", ip="10.0.0.1")) == "r1"
+
+
+@pytest.mark.parametrize(
+    ("ip", "ips"),
+    [
+        (None, {0: "r1"}),
+        ("10.0.0.1", {0: "10.0.0.1"}),
+        (["10.0.0.1", "10.0.0.2"], {0: "10.0.0.1", 1: "10.0.0.2"}),
+        ({"fxp0": "10.0.0.1", 1: "10.0.0.2"}, {"fxp0": "10.0.0.1", 1: "10.0.0.2"}),
+    ],
+)
+def test_ips(ip: str | list[str] | dict[int | str, str] | None, ips: dict[int | str, str]) -> None:
+    assert Device("r1", ip=ip).ips == ips
+
+
+@pytest.mark.parametrize("ip", [5, [1], ["10.0.0.1", None], {"fxp0": 1}, {1.5: "10.0.0.1"}, ("10.0.0.1",)])
+def test_ip_wrong_type(ip: object) -> None:
+    with pytest.raises(TypeError, match="r1: ip: expected"):
+        Device("r1", ip=ip)  # type: ignore[arg-type]

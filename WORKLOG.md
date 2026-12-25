@@ -615,3 +615,34 @@ Tests: fetching with arguments and the full command in error messages, command b
 - **Changed:** `console=` parameter removed from `Connection.run`, `SSH.run` and the `ssh.run(...)` action. `Connection.run` reads `current().console` once in the caller's context and passes it to the session (asyncssh session callbacks don't run in that context).
 
 Tests: `tests/test_context.py` (10: defaults, restore, nesting, restore after error, direct `Fact.fetch` and action printing, no console, group tasks inherit options, parallel blocks independent, `console` no longer a parameter); console tests in `tests/test_ssh.py` use `with options(console=...)`.
+
+# Topology: load devices from yaml / json / jsonnet
+
+- **Added:** `src/eznet/topology.py`, exported as `eznet.Topology`.
+  - `Topology(devices: DeviceGroup)`: dataclass, empty group by default.
+  - `Topology.from_dict(data)`: decoded with mashumaro (`BasicDecoder`); `devices` is a list of devices turned into a `DeviceGroup` (duplicate ids -> `ValueError`); unknown keys -> `ExtraKeysError`, in the topology and in each device.
+  - `Topology.load(path)`: `from_dict(read(path))`.
+
+  ```yaml
+  devices:
+    - name: r1
+      ip: [192.168.0.1, 10.0.0.1]
+    - name: r2
+      ip: {fxp0: 192.168.0.2, lo0: 10.0.0.2}
+    - name: r3
+      ip: 10.0.0.3
+  ```
+  ```python
+  topology = Topology.load("topology.yaml")
+  await topology.devices.do(get.system.info())
+  ```
+- **Added:** `src/eznet/utils.py`: `read(path) -> dict` for `.yaml` / `.yml`, `.json`, `.jsonnet` (with jsonnet imports relative to the file); unknown suffix -> `ValueError`, top level not a mapping -> `TypeError`. Shared by any structure loaded from a file.
+- **Changed:** `Device.ip`.
+  - mashumaro decodes unions by trying each type in order and dropping errors: a dict `ip` became the list of its keys, a wrong value turned silently into a string or `None`. `ip` is passed through unchanged (`field_options(deserialize=pass_through)`) and checked in `__post_init__`, including list / dict elements and keys.
+  - Wrong `ip` type -> `TypeError("<name>: ip: expected str, list[str] or dict[int | str, str], got ...")` instead of a bare `ValueError()`.
+  - `Device.Config` (mashumaro): `forbid_extra_keys` (also rejects `ips`).
+- **Dependencies:** `mashumaro` added and `pyyaml` moved to runtime; `jsonnet` is an optional extra (`eznet[jsonnet]`), imported only when a `.jsonnet` file is read (missing -> `ModuleNotFoundError` naming the extra, original `ImportError` as cause); `jsonnet` and `types-jsonnet` in the dev group.
+
+Not changed (in `PLAN.md`): error messages from nested fields (the real reason is only the `__context__` of mashumaro's `InvalidFieldValue`), scalars converted to `str` (`name: 123` -> `"123"`), more topology content, jsonnet external variables, saving.
+
+Tests: `tests/test_topology.py` (loading per format, empty topology, scalar conversion, unknown keys, invalid devices), `tests/test_utils.py` (each format, jsonnet import, jsonnet not installed, unknown suffix, not a mapping), `tests/test_device.py` (valid and wrong `ip` values).
